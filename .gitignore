@@ -12,7 +12,7 @@ htmlcov/
 *.so
 
 # Training output
-runs/
+runs*/
 checkpoints/
 *.pth
 *.log
