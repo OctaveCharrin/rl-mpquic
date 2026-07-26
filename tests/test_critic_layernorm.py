@@ -79,3 +79,30 @@ def test_high_utd_runs_finite():
         )
     losses = agent.update()
     assert losses is not None and np.isfinite(losses["critic_loss"])
+
+
+def test_dynamic_plain_is_the_flags_off_control():
+    """`dynamic_plain.yaml` must differ from `dynamic.yaml` ONLY in the P1/P2 knobs.
+
+    The DroQ/PER ablation is only interpretable if the two arms share the
+    scenario and the reward, so this guards the control config against drift.
+    """
+    import dataclasses as dc
+
+    from src.train.config import load_config
+
+    plain = load_config("configs/dynamic_plain.yaml")
+    tuned = load_config("configs/dynamic.yaml")
+
+    assert (plain.sac.critic_layernorm, plain.sac.prioritized,
+            plain.sac.updates_per_step) == (False, False, 1)
+    assert tuned.sac.critic_layernorm and tuned.sac.prioritized
+
+    differing = {
+        k for k, v in dc.asdict(plain).items() if v != dc.asdict(tuned)[k]
+    }
+    assert differing == {"sac"}, f"configs diverge beyond the sac block: {differing}"
+    sac_diff = {
+        k for k, v in dc.asdict(plain.sac).items() if v != dc.asdict(tuned.sac)[k]
+    }
+    assert sac_diff == {"critic_layernorm", "prioritized", "updates_per_step"}

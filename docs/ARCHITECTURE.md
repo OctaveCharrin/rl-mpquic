@@ -564,8 +564,9 @@ reduction, and multiplicative noise — the fluid analogue of §3.1–3.2.
 
 The sinusoidal envelope above is smooth and stationary: the *best* path barely
 moves, so the optimal split is nearly constant and a learned scheduler can win
-almost nothing over a fixed/heuristic split (see §11 — on the static topology the
-App-only ablation reaches ~98 % of the full system's QoE). To make *which path to
+almost nothing over a fixed/heuristic split (see §11 — on the static *four-path*
+topology, whose paths have near-equal headroom, the App-only ablation reaches ~98 %
+of the full system's QoE; staticness alone is not enough, see the note in §11). To make *which path to
 send on* a genuinely informative, time-varying decision, the mock supports an
 optional `DynamicsConfig` (`configs/dynamic.yaml`); the NS-3 body now mirrors the
 same four mechanisms (§3.9). It is **off by default**: when
@@ -946,11 +947,21 @@ single-best-active-path, **0.209** proportional, and **0.109** even. Critically,
 the `app_only` ablation — the learned bitrate with a (mask-aware) *even* split —
 **collapses to −0.212** (latency 453 ms, loss 0.42): once paths churn, shift, and
 burst, an even split shoves the encoder's ~2.8 Mbps onto congested or dead paths.
-This is the intended contrast with the *static* topology, where `app_only` reached
-**98 %** of the full system's QoE (0.665 vs 0.676) because the optimal split
-barely moved. Making the network non-stationary — and giving the Path agent a
-model that can ingest the changing path set — is what turns the split back into a
-decision that matters.
+This is the intended contrast with the static **four-path** topology, where
+`app_only` reached **98 %** of the full system's QoE (0.665 vs 0.676) because the
+optimal split barely moved. Making the network non-stationary — and giving the Path
+agent a model that can ingest the changing path set — is what turns the split back
+into a decision that matters.
+
+**Qualification (measured 2026-07-24).** "Static ⇒ the split barely matters" holds for
+`four_path.yaml` because its four paths have *near-equal headroom*, making an even
+split near-optimal by symmetry. It is not a property of staticness: on the equally
+static but strongly asymmetric `default.yaml` (8 / 4 / 2 Mbps), `app_only` scores
+**−0.79 against `learned`'s +0.72** (1231 ms latency, 73 % loss), because the even
+split parks ~1 Mbps on a path with ~1.3 Mbps of residual and the sender queue
+diverges. The governing quantity is per-path headroom relative to the even-split
+share — see `docs/TUNING_DYNAMICS.md` and `docs/RESULTS.md` §2. Non-stationarity is
+the most convenient way to destroy that homogeneity, not the only one.
 
 ---
 

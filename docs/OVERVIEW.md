@@ -151,6 +151,10 @@ importable packages (the last two carry a one-line package docstring).
   dynamics.
 - **`dynamic_attn.yaml`** — `dynamic.yaml` with the **`scoring_attn`** attention-pool
   critic.
+- **`dynamic_plain.yaml`** — `dynamic.yaml` with the Tier-1 knobs **off** (`UTD 1`, no
+  critic LayerNorm, no PER): the control arm for the DroQ/PER ablation. Differs from
+  `dynamic.yaml` in exactly three `sac:` keys, guarded by a test in
+  `tests/test_critic_layernorm.py`.
 - **`dynamic_popart.yaml`** — `dynamic.yaml` + **PopArt** return scaling. *Parked
   optional exploration — implemented but never cleanly run; see `ROADMAP.md` 4.2.*
 - **`four_path.yaml`** — a 4-path static variant (an intermediate scenario).
@@ -165,9 +169,11 @@ importable packages (the last two carry a one-line package docstring).
 
 ## `scripts/` — tooling (run directly, not imported)
 
-- **`ab_eval.py`** — the multi-seed **A/B "ruler"**: wraps evaluation across seeds,
-  aggregates metrics with confidence intervals, checks ranking stability, and supports
-  a before/after compare (`--app-b/--path-b`). The judge for every experiment.
+- **`ab_eval.py`** — the multi-seed **A/B "ruler"**: wraps evaluation over a
+  (training-checkpoint × evaluation-seed) grid, aggregates metrics with confidence
+  intervals, reports the per-training-seed spread (`trainSD`), checks ranking stability
+  per cell, and supports a **paired** before/after compare (`--app-b/--path-b`). The
+  judge for every experiment — pass one checkpoint per training seed.
 - **`calibrate_reward.py`** — fits the reward weights `(b, d)` (with `c` pinned) by
   correlating the linear reward against the **G.1070** MOS oracle over a corpus; writes
   a report + a ready-to-paste `reward:` block. Non-destructive.
@@ -194,7 +200,10 @@ importable packages (the last two carry a one-line package docstring).
 - **`test_sac_agent.py`** — the SAC agent and App/Path wrappers (shapes, simplex).
 - **`test_scoring_agent.py`** — the scoring agent + structured buffer (permutation invariance).
 - **`test_scoring_attn.py`** — the Set-Transformer attention-pool critic (Phase 4.4).
-- **`test_critic_layernorm.py`** — the DroQ critic LayerNorm/UTD knobs + flags-off parity (P1).
+- **`test_critic_layernorm.py`** — the DroQ critic LayerNorm/UTD knobs + flags-off parity (P1),
+  and that `dynamic_plain.yaml` stays a clean control arm for the ablation.
+- **`test_ab_eval.py`** — the A/B harness statistics: paired per-cell delta, per-cell
+  ranking stability (catches a diverged training seed), checkpoint-list validation.
 - **`test_per.py`** — Prioritized Experience Replay buffers + integration (P2).
 - **`test_popart.py`** — PopArt return scaling + flags-off parity (Phase 4.2).
 - **`test_buffer_persistence.py`** — replay-buffer save/restore across `--resume` (P3).
@@ -203,6 +212,10 @@ importable packages (the last two carry a one-line package docstring).
 
 ## `docs/` — design documentation
 
+- **`RESULTS.md`** — **the evidence ledger**: what every experiment in
+  `runs/train_and_compare_cmd.md` actually produced, which claims that does and does
+  not support, and the D1–D5 queue of experiments still needed. Read this before
+  quoting any result.
 - **`ARCHITECTURE.md`** — the narrative/rationale system architecture report.
 - **`IMPLEMENTATION.md`** — the implementation spec (exact shapes, formulas, control
   flow, and the file/function each lives in).
@@ -251,6 +264,8 @@ importable packages (the last two carry a one-line package docstring).
 | Change the SAC algorithm | `src/rl/sac_agent.py` / `scoring_sac_agent.py` |
 | Change the training loop | `src/train/hierarchical_train.py` |
 | Add/adjust a scenario | `configs/*.yaml` |
-| Judge whether a change helped | `scripts/ab_eval.py` |
+| Judge whether a change helped | `scripts/ab_eval.py` (one checkpoint per training seed) |
 | Calibrate reward weights | `scripts/calibrate_reward.py` + `src/ns3env/g1070.py` |
+| Know what a change *did* help, historically | `docs/RESULTS.md` |
+| Find the next thing worth doing | `docs/RESULTS.md` §9, `docs/ROADMAP.md` |
 | Understand the *why* | `docs/ARCHITECTURE.md`, `docs/RL_AGENT_DESIGN.md`, `docs/REWARD_TUNING.md` |

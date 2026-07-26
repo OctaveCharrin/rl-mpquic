@@ -62,6 +62,12 @@ side is the "brain"; the C++ NS-3 scenario is a thin "body".
   checkpoints across the PopArt on/off boundary, so a `popart` config and a plain one
   can load each other's checkpoints — that is what lets `scripts/ab_eval.py` compare
   the two arms under a single config.
+  **Measured status of these knobs** (`docs/RESULTS.md`): DroQ and PER are enabled
+  everywhere but have **never been ablated** — `configs/dynamic_plain.yaml` is the
+  flags-off control for that experiment, and note `dynamic.yaml` ships `UTD 2`, not
+  the 10–20 the DroQ recipe is about. The attention pool measured **not significant**
+  (and one training seed of three collapsed); domain randomization measured
+  **negative**. All stay in the tree as results, off by default.
 - `src/train/` — config loader, the dual-cadence training loop, evaluation+baselines.
 - `train.py` / `evaluate.py` — thin CLIs only.
 
@@ -78,8 +84,15 @@ accumulated over the *window* of frames its bitrate governed
 ## Dynamic network state + dynamic-input model
 
 Two coupled, **mock-only** features make *which path to send on* an informative,
-time-varying decision (the static topology made an App-only policy reach ~98% of
-the full system; on the dynamic scenario the same App-only ablation *collapses*):
+time-varying decision (on `four_path.yaml` an App-only policy reaches ~98% of the
+full system; on the dynamic scenario the same App-only ablation *collapses*).
+
+> Careful with that framing: the variable is **per-path headroom homogeneity**, not
+> staticness. `four_path.yaml` is static with four near-equal paths, so an even split
+> is near-optimal by symmetry. On the equally static but asymmetric `default.yaml`
+> (8/4/2 Mbps) App-only scores −0.79 against learned's +0.72. Dynamics is the
+> convenient way to destroy homogeneity, not the only one.
+> See `docs/TUNING_DYNAMICS.md` and `docs/RESULTS.md` §2.
 
 - **Non-stationary dynamics** (`DynamicsConfig` in `dataplane.py`, wired via the
   `dynamics:` YAML block, off by default): path **churn** (appear/disappear →
@@ -134,15 +147,25 @@ uv run python train.py --backend mock --episodes 50
 uv run python train.py --config configs/dynamic.yaml --backend mock --episodes 50
 uv run python evaluate.py --config configs/dynamic.yaml --backend mock \
     --app runs/<run>/app.pth --path runs/<run>/path.pth --ablation
-# multi-seed A/B "ruler" (cross-seed ablation + ranking stability + qoe_components
-# dump); add --app-b/--path-b for a before/after (e.g. baseline vs +DroQ) compare:
+# A/B "ruler" — pass ONE CHECKPOINT PER TRAINING SEED, not just one checkpoint.
+# --seeds are EVALUATION seeds (env noise); the training-seed spread is what
+# decides whether a result is real, and it shows up as the trainSD column.
+# Add --app-b/--path-b for a before/after compare (delta is then paired per cell):
 uv run python scripts/ab_eval.py --config configs/dynamic.yaml \
-    --app runs/<run>/app.pth --path runs/<run>/path.pth --seeds 1000 2000 3000
+    --app  runs/<run>-s{1,2,3}/app.pth --path runs/<run>-s{1,2,3}/path.pth \
+    --seeds 1000 2000 3000
 ```
 
 Training checkpoints every episode; `train.py --resume` continues from the latest
 (useful for interruptible/chunked runs). Add `--persist-buffer` to save/restore
 the replay buffers too, so resumed updates continue instead of refilling cold.
+
+A 100-episode mock run takes ~4 h on this box (16 cores, CPU-only); seeds are
+independent processes, so run an arm's seeds concurrently under `OMP_NUM_THREADS=4`
+rather than sequentially. **All training to date has been `--backend mock`** — NS-3
+has only ever been *evaluated* (a mock-trained policy transfers and still ranks
+first there). `docs/RESULTS.md` is the record of every experiment run so far, what
+it does and does not support, and what to run next.
 
 NS-3 changes require a rebuild: `scripts/install_ns3_example.sh` then
 `./ns3 run "ns3ai_realtime_mpquic --selftest"` to validate C++ alone before

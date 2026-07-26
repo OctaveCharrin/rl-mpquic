@@ -17,16 +17,26 @@ residual capacity of path i    ≈ rate_i × envelope_i(t) × regime_i × burst_
 ```
 
 - **share ≪ weakest residual, always** → even split works, `app_only ≈ learned`
-  (this was the pre-envelope NS-3 behavior: `runs/dyn-ns3-*-fixed`).
+  (the pre-envelope NS-3 behavior).
 - **weak paths dip below the share for sustained periods, but aggregate residual
   still fits the bitrate** → a scheduler that routes around dips wins; the
-  hierarchy separates (current tuning: `runs/dyn-ns3-*-tight`).
+  hierarchy separates (the current `dynamic.yaml` tuning).
 - **aggregate residual < any useful bitrate** → everything collapses, separation
   is muddy. Avoid this regime; check with the neutral-policy probes below.
 
 So: to make the hierarchy matter, create *transient, per-path* capacity
 shortfalls; to make the App agent sufficient, keep every path's residual
 comfortably above `bitrate / n_active`.
+
+**This — not staticness — is the governing variable.** It is tempting to summarise
+the finding as "on a static network the App agent is nearly sufficient", and that
+summary is wrong. `four_path.yaml` is static with four *near-equal* paths, so an even
+split is close to optimal by symmetry and `app_only` reaches ~98% of the full system.
+`default.yaml` is equally static but strongly asymmetric (8 / 4 / 2 Mbps), and there
+`app_only` scores **−0.79 against `learned`'s +0.72** — 1231 ms latency, 73% loss,
+because the even split parks ~1 Mbps on a path with ~1.3 Mbps of residual and the
+sender queue diverges on every dip. Homogeneity of headroom decides it; dynamics is
+just the most convenient way to destroy that homogeneity. (`docs/RESULTS.md` §2.)
 
 ## Knob layers
 
@@ -108,7 +118,12 @@ parameters.
      cleanly, the scenario will separate; if *both* drown at every useful
      bitrate, it is over-tightened. (Pattern: `probe_oracle.py` from the
      2026-07-02 session — even 25–55% vs adaptive 2–5% loss at 2.5–3 Mbps.)
-3. Train (~15 min per NS-3 run on this machine):
+3. Train. Budget **4–4.5 h for a 100-episode mock run** on this box (16 cores, no
+   GPU; measured from `runs/dyn-s*` timestamps). NS-3 training time is **unmeasured**
+   — no training run has ever used `--backend ns3` (`docs/RESULTS.md` §8) — and should
+   be expected to be at least as slow, so time one short run before committing to a
+   sweep. Seeds are independent processes: run an arm's 3 seeds concurrently under
+   `OMP_NUM_THREADS=4` rather than sequentially.
    `uv run python train.py --config configs/dynamic.yaml --backend ns3 --ns3-transport udp --episodes 100 --seed 1 --out-dir runs/<name>`
 4. Evaluate with ablations:
    `uv run python evaluate.py --config configs/dynamic.yaml --backend ns3 --ns3-transport udp --app runs/<name>/app.pth --path runs/<name>/path.pth --ablation --figures --out runs/<name>/eval`
@@ -130,11 +145,25 @@ Starting from `configs/dynamic.yaml` (which separates on both backends as of
 | → Path essential | `regime_lo` 0.55 → 0.40; or `burst_rate` 0.10 → 0.20 with `burst_duration_s` 0.5 → 1.0; or `cross_frac` +0.10; or `min_active` 3 → 2 |
 | sanity floor | if even-split loss at the *minimum* bitrate exceeds ~10% on NS-3, back off — the scenario is beyond the useful regime |
 
-Reference points measured so far (UDP, seed 1000, 5 eval episodes):
+Reference points measured so far. `app_only/learned` is the ratio of the two QoE
+means — the separation the tuning is trying to produce; `miss` is `app_only`'s
+deadline-miss rate.
 
-| scenario | app_only/learned QoE | app_only miss |
-|---|---|---|
-| static (`four_path.yaml`) | ~0.98 | — |
-| dynamic, pre-envelope NS-3 | 0.89 | 5.6% |
-| dynamic, tightened NS-3 (current) | 0.49 | 20.2% |
-| dynamic mock (unchanged) | 0.07 | 23.6% |
+| scenario | backend | app_only/learned | app_only miss | source |
+|---|---|---|---|---|
+| static, 4 near-equal paths (`four_path.yaml`) | ns3 (UDP) | ~0.98 | — | 2026-07-02 session |
+| static, asymmetric 8/4/2 Mbps (`default.yaml`) | mock | **−1.10** (sign-flipped: −0.79 vs +0.72) | 72.9% | `runs/ab-default` |
+| dynamic, pre-envelope | ns3 (UDP) | 0.89 | 5.6% | 2026-07-02 session |
+| dynamic, tightened (current) | ns3 (UDP) | 0.49 | 20.2% | 2026-07-02 session |
+| dynamic (`dynamic.yaml`, current) | ns3 (TCP) | 0.61 | 24.4% | `runs/eval-ns3` |
+| dynamic (`dynamic.yaml`) | mock | 0.09 | 25.3% | `runs/ab-attn` (`mean` arm) |
+| dynamic + `--profile interactive` | mock | 0.39 | 14.0% | `runs/ab-prof-interactive` |
+| dynamic + `--profile presenter` | mock | 0.55 | 10.4% | `runs/ab-prof-presenter` |
+| dynamic + `--profile passive` | mock | 0.81 | 10.0% | `runs/ab-prof-passive` |
+
+Two things to read off it. First, the **static asymmetric** row is the extreme point,
+worse separation-wise than any dynamic scenario — headroom homogeneity, not dynamics,
+is the axis (see above). Second, the **role profile changes the separation** as much as
+the network does: the same dynamic network yields 0.39 → 0.81 as the delay budget
+relaxes, because a loose deadline is exactly what makes an even split survivable. When
+comparing tunings, hold the profile fixed.

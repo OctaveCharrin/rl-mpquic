@@ -1,9 +1,23 @@
 # Patch Plan — Tier 1 Sample-Efficiency Upgrades
 
-**Status: implemented** (P1 critic LayerNorm + higher UTD, P2 Prioritized
-Experience Replay, P3 replay-buffer persistence across `--resume`). All flags
-default off (behavior byte-identical to plain SAC) and are enabled in
+**Status: implemented, NOT validated** (P1 critic LayerNorm + higher UTD, P2
+Prioritized Experience Replay, P3 replay-buffer persistence across `--resume`). All
+flags default off (behavior byte-identical to plain SAC) and are enabled in
 `configs/dynamic.yaml`. See the ticked checklist below.
+
+> **The acceptance A/B in "Verification" step 3 was never run**, so the central claim
+> of this patch plan — that P1/P2 improve sample efficiency — has no measurement
+> behind it. Two things changed since this document was written:
+>
+> - `configs/dynamic.yaml` ships **`updates_per_step: 2`**, not the 10 assumed
+>   throughout below (lowered in commit `9658894` to shorten runs). At UTD 2 the DroQ
+>   recipe barely has a job, so an ablation should include a UTD-10 arm.
+> - `configs/dynamic_plain.yaml` now exists as the flags-off control arm, which is
+>   what step 3 needs (a plain-SAC config on the *dynamic* scenario did not exist
+>   when this was written).
+>
+> Tracked as `ROADMAP.md` 1.3 / `RESULTS.md` D3. Until it runs, do not cite P1 or P2
+> as a win.
 
 **Audience:** a Claude instance (or engineer) implementing these changes later.
 This document is a self-contained work order. Read it top to bottom, then
@@ -349,15 +363,21 @@ touch `docs/TUNING_DYNAMICS.md` if a new knob changes dynamics-tuning guidance.
    configs/default.yaml --backend mock --episodes 5` with all flags at defaults
    and confirm results match pre-patch (same seed ⇒ same first-episode stats;
    the default code paths are unchanged).
-3. **Ablation A/B:** on `configs/dynamic.yaml`, mock backend, ≥3 seeds each:
-   - baseline (`updates_per_step=1`, all flags off),
-   - +P1 (`updates_per_step=10`, `critic_layernorm=true`),
-   - +P1+P2 (`prioritized=true`).
-   Compare `app_reward_mean` / `path_reward_mean` / `loss_mean` from
-   `stats.json`, and run `uv run python evaluate.py --config configs/dynamic.yaml
-   --backend mock --app runs/<run>/app.pth --path runs/<run>/path.pth --ablation`.
+3. **Ablation A/B — ✗ STILL OUTSTANDING** (`ROADMAP.md` 1.3 / `RESULTS.md` D3). On the
+   dynamic scenario, mock backend, ≥3 **training** seeds each:
+   - baseline — `configs/dynamic_plain.yaml` (UTD 1, all flags off),
+   - +P1 — `dynamic_plain.yaml` with `updates_per_step: 10, critic_layernorm: true`
+     (10, not the shipped 2 — that is the point of the recipe),
+   - +P1+P2 — as above with `prioritized: true`,
+   - and the as-shipped `configs/dynamic.yaml` (UTD 2) as the fourth point, since
+     that is what every existing result was produced with.
+   Compare `app_reward_mean` / `path_reward_mean` / `loss_mean` from `stats.json`
+   (sample efficiency = reward at equal episodes), then grade the endpoints with
+   `scripts/ab_eval.py` passing **one checkpoint per training seed** — a single-seed
+   A/B cannot resolve differences this size (`RESULTS.md` §8.1).
    Expectation: P1 improves sample efficiency (higher reward at equal episodes);
-   P2 further reduces `loss_mean` under churn/correlated failures.
+   P2 further reduces `loss_mean` under churn/correlated failures. Neither is
+   currently evidenced.
 4. **NS-3 sanity (optional):** one short `--backend ns3` run to confirm the higher
    UTD does not stall the bridge (it should not — gradient steps are Python-side,
    between frames).

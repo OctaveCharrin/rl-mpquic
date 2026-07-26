@@ -634,6 +634,11 @@ paths), while the full learned pair stays far ahead. This contrast is the argume
 for (a) making the network non-stationary and (b) giving the Path agent a model
 that ingests the changing path set.
 
+The ~98% figure is specific to `four_path.yaml`, whose four paths have near-equal
+headroom; it is *not* a property of static networks. On the static but asymmetric
+`default.yaml` (8/4/2 Mbps) `app_only` collapses too (−0.79 vs `learned`'s +0.72).
+See `docs/RESULTS.md` §2 and `docs/TUNING_DYNAMICS.md`.
+
 ### 4.4 The two headline scenarios
 
 | Scenario | Config | Paths | Dynamics | Path arch | Purpose |

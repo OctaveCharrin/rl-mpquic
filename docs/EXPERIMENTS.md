@@ -5,6 +5,10 @@ reward configurations, and the training/evaluation pipelines — so you can see 
 full range of what this project can explore. Companion to `OVERVIEW.md` (the file
 inventory) and the design docs in `docs/`.
 
+This file is the *space*; **`docs/RESULTS.md` is the record of which points in it
+have actually been visited, and what they scored.** Several composable knobs below
+are implemented but never measured — `RESULTS.md` §8 says which.
+
 ## How to read this
 
 Every experiment is a point in a product space:
@@ -130,9 +134,10 @@ Off by default → the network is a static seasonal-capacity model (legacy behav
 | **`default.yaml`** | mock/ns3 | 3-path static | off | `flat` | provisional | plain (UTD 1) | The simplest baseline scenario |
 | **`calibrated.yaml`** | mock/ns3 | 3-path static | off | `flat` | **G.1070-calibrated** | plain | A/B the calibrated reward vs provisional |
 | **`four_path.yaml`** | mock/ns3 | 4-path static | off | `flat` | provisional | plain | Intermediate static scenario |
-| **`dynamic.yaml`** | mock/ns3 | 6-path | churn+regime+burst+corr | `scoring` | provisional + `e_util` | **DroQ + PER** | The headline non-stationary scenario |
-| **`dynamic_dr.yaml`** | mock | 6-path | + **domain randomization** | `scoring` | provisional + `e_util` | DroQ + PER | Robustness to a family of networks (4.1) |
-| **`dynamic_attn.yaml`** | mock/ns3 | 6-path | full | **`scoring_attn`** | provisional + `e_util` | DroQ + PER | Attention pool vs mean pool on corr-failures (4.4) |
+| **`dynamic.yaml`** | mock/ns3 | 6-path | churn+regime+burst+corr | `scoring` | provisional + `e_util` | **DroQ + PER** (UTD 2) | The headline non-stationary scenario |
+| **`dynamic_plain.yaml`** | mock/ns3 | 6-path | full | `scoring` | provisional + `e_util` | **plain SAC** (UTD 1, no LN, no PER) | The flags-off **control arm** for the DroQ/PER ablation (1.3). Differs from `dynamic.yaml` in exactly three `sac:` keys — guarded by a test |
+| **`dynamic_dr.yaml`** | mock | 6-path | + **domain randomization** | `scoring` | provisional + `e_util` | DroQ + PER | Robustness to a family of networks (4.1) — *measured negative* |
+| **`dynamic_attn.yaml`** | mock/ns3 | 6-path | full | **`scoring_attn`** | provisional + `e_util` | DroQ + PER | Attention pool vs mean pool on corr-failures (4.4) — *measured n.s.* |
 | **`dynamic_popart.yaml`** | mock/ns3 | 6-path | full | `scoring` | provisional + `e_util` | DroQ + PER + **PopArt** | PopArt return scaling ablation (4.2) — *parked, never cleanly run* |
 | **`smoke.yaml`** | mock | tiny | off | `flat` | provisional | plain | Fast smoke / CI |
 | **`profiles/{interactive,presenter,passive}.yaml`** | — | — | — | — | **role reward + deadline** | — | Merged onto a base via `--profile` |
@@ -162,9 +167,16 @@ Off by default → the network is a static seasonal-capacity model (legacy behav
   --backend --episodes --seed --figures --learned-vmaf`.
 
 ### 6.4 A/B ruler — the judge for every change
-- **`scripts/ab_eval.py`** — multi-seed evaluation with confidence intervals, ranking-
-  stability checks, and a before/after compare (`--app-b/--path-b`). Supports `--profile`.
-  This is how you decide whether a config/architecture actually helped.
+- **`scripts/ab_eval.py`** — evaluation over a **(training checkpoint × evaluation
+  seed)** grid, with confidence intervals, per-cell ranking-stability checks, and a
+  before/after compare (`--app-b/--path-b`). Supports `--profile`. This is how you
+  decide whether a config/architecture actually helped.
+- **Pass one checkpoint per training seed** (`--app a1 a2 a3 --path p1 p2 p3`). With a
+  single checkpoint the reported CI varies only the *environment*, which says nothing
+  about whether the learner reliably produces a good policy — and it demonstrably
+  misses a diverged run (`RESULTS.md` §5, §8.1). Multi-checkpoint mode adds a
+  `trainSD` column (spread of the per-training-seed means) and makes the A/B delta
+  **paired** per cell, which cancels the env noise both arms share.
 
 ### 6.5 Supporting pipelines
 - **`scripts/parity_check.py`** — mock↔NS-3 loss-regime parity guard.
@@ -210,9 +222,27 @@ Concretely, the project explores:
   independently ablatable.
 - **Two bodies** (mock + NS-3) with a parity guard, so results transfer.
 
+**Measured, and it did not pay off** (`RESULTS.md` §4–§5): domain randomization (4.1)
+is neutral-to-negative, and the attention pool (4.4) is not significant in mean and
+less stable to train. Both remain in the codebase, off by default — they are results,
+not dead code.
+
+**Implemented but never measured** — the honest gap in the above matrix:
+- **DroQ (`critic_layernorm` + UTD) and PER** are enabled in every dynamic config but
+  have **no flags-off comparison**. `dynamic_plain.yaml` is the control; the experiment
+  is `ROADMAP.md` 1.3.
+- **PopArt** — parked, no clean run.
+- The **learned-VMAF quality model** (`reward.use_learned_vmaf`) — every result to date
+  uses the log curve.
+- The **`ns3` backend as a training environment** — all 20 training runs are `mock`.
+  NS-3 has only ever been evaluated (and a mock-trained policy does transfer to it and
+  still rank first, `RESULTS.md` §7).
+
 **Sketched / not yet built** (the next frontier, per `docs/ROADMAP.md`):
 - **4.3 Role-conditioned single policy** — feed the profile into the observation so one
-  agent serves all roles (handles mid-call role changes). Depends on 4.1 + 4.2.
+  agent serves all roles (handles mid-call role changes). **Does not depend on 4.1/4.2**
+  (both since measured/parked); its real prerequisite is fixing the per-profile
+  observation normalizers — see the `ROADMAP.md` 4.3 note.
 - **4.5 Recurrence / history (POMDP)** and **HIRO** manager off-policy correction.
 - **5.1 Mortise-style online tradeoff inference** — infer the QoS tradeoff from live QoE
   gradients instead of fixed weights.
@@ -223,6 +253,9 @@ Concretely, the project explores:
 - The learned VMAF surrogate's shipped grid is degenerate on delay/jitter (hence the
   G.1070 oracle for delay, and jitter pinned in calibration).
 - The App agent has a single architecture; architectural exploration is on the Path side.
+- The mock's failure model is **optimistic** relative to NS-3: its unbounded sender
+  queue lets an overloaded single path limp along where real TCP collapses (`single`
+  is mid-table on the mock, worst-of-eight on NS-3). See `TUNING_DYNAMICS.md` §4.
 
 ---
 
@@ -231,6 +264,7 @@ Concretely, the project explores:
 ```bash
 # Baseline (static, flat):           uv run python train.py --config configs/default.yaml
 # Headline (dynamic, scoring+DroQ+PER): uv run python train.py --config configs/dynamic.yaml
+# DroQ/PER control arm:              uv run python train.py --config configs/dynamic_plain.yaml
 # + attention pool:                  uv run python train.py --config configs/dynamic_attn.yaml
 # + PopArt:                          uv run python train.py --config configs/dynamic_popart.yaml
 # + domain randomization:            uv run python train.py --config configs/dynamic_dr.yaml

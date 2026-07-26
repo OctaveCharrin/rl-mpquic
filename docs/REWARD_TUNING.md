@@ -212,6 +212,30 @@ carries the G.1070-fit result (loss weighted up, delay down — G.1070's loss
 robustness is steep and its delay term weak). Regenerate against real traces with
 `--runs <ab_eval_out>`.
 
+**Measured (2026-07-24) — the fit passes §5B and fails §5C.** Full numbers in
+`docs/RESULTS.md` §2; the verdict:
+
+- Under the **provisional** weights the static-scenario ranking is STABLE — `learned`
+  (0.7188) first in every eval seed, ahead of `single` (0.6906).
+- Under the **calibrated** weights it is **UNSTABLE** — `single` (0.7485) and
+  `learned` (0.7489) are tied to within 0.0004, and `single` outranks `learned` on 2
+  of 3 eval seeds. §5C says a weight set that changes which policy is optimal is
+  rejected regardless of correlation, so **this one is flagged**.
+- The mechanism is visible in the physical metrics: halving `b` (0.5→0.25) and
+  doubling `d` (1→2) makes delay cheap, and the learned policy duly spends +13 ms of
+  latency (59.6 vs 46.2 ms) for the same loss and bitrate. On a 3-path *static*
+  topology the delay term was the only thing separating aggregation from a good
+  single path, so pricing it down erases the multipath incentive.
+
+Consequences, all deliberate: `configs/calibrated.yaml` is **kept** as a documented,
+reproducible fit — the instability is a finding about the interaction of these weights
+with an easy scenario, not a bug in the fit. The **provisional** weights remain the
+default and are what every dynamic and role-profile run actually used. Two follow-ups
+remain open: the re-fit against real visited traces (`--runs`, never run — the shipped
+values are from the synthetic corpus), and a §5C re-check *per profile* (the dynamic
+scenario's ranking is stable in all three roles, §7 below, which is the test that
+matters for how the profiles are used).
+
 ## 7. Role / use-case coefficient profiles
 
 The coefficients above describe *one* operating point. But a video-conferencing
@@ -241,6 +265,13 @@ difference is carried by `b`, `c`, `d`, the normalizers, and the deadline.
 Provisional values, to be calibrated per profile with the §5 protocol. Rationale
 below the table.
 
+> **The shipped configs have moved on from this table.**
+> `configs/profiles/interactive.yaml` and `presenter.yaml` carry **`d_loss: 2.0`** —
+> the §5B calibrated value, not the `d = 1.0` below — while `passive.yaml` keeps its
+> provisional `0.7`. `interactive` also carries the calibrated `b = c = 0.25` rather
+> than `0.5`. The table stays as the *rationale* for the relative ordering (which the
+> configs preserve); read the YAML for the numbers actually in force.
+
 | Profile | G.1010 class | a | b (lat) | c (jit) | d (loss) | latency_norm_ms (2× cap) | jitter_norm_ms | deadline_ms |
 |---------|--------------|---|---------|---------|----------|--------------------------|----------------|-------------|
 | **interactive** (two-way talking heads) | conversational videophone | 1.0 | 0.5 | 0.5 | 1.0 | 200 (→400) | 50 | 180 |
@@ -265,6 +296,37 @@ below the table.
   itself is low-priority, even loss is relaxed (`d = 0.7`) so it yields path/rate
   budget to higher-value flows.
 
+### Measured (2026-07-24) — level 1 works, and the roles separate
+
+Level 1 (static named profiles) is implemented and trained on the dynamic 6-path
+scenario, one policy per role. Full tables in `docs/RESULTS.md` §3; the summary:
+
+| | interactive | presenter | passive |
+|---|---|---|---|
+| `deadline_ms` | 180 | 400 | 800 |
+| `learned` QoE | 0.6361 ±0.0030 | 0.7355 ±0.0027 | 0.8080 ±0.0020 |
+| margin over best heuristic | +10.7% | +19.6% | +20.4% |
+| `learned` latency | 49.0 ms | 57.6 ms | 93.1 ms |
+| `learned` bitrate | 2626 kbps | 3304 kbps | 3400 kbps |
+| `app_only` as % of `learned` | 39% | 55% | 81% |
+
+Three things this establishes, and one it does not:
+
+- **The reward bundle drives behaviour, not just the score.** Delivered latency and
+  bitrate both rise monotonically as the role relaxes — the policy spends the widened
+  delay budget on quality, which is what the profile is *for*.
+- **Ranking is stable in all three roles** (`learned` first in every eval seed), so
+  the §5C gate that the static calibrated weights failed (§6) is passed here.
+- **The scheduler's value is largest where delay is priced hardest** — the `app_only`
+  row. That is a mechanism-level result, not an average.
+- **Not established: that these are genuinely *different* policies.** Absolute QoE is
+  not comparable across columns (different rewards), so the ordering above is
+  consistent with the roles simply being easier or harder. The missing experiment is
+  the **role-transfer matrix**: evaluate each role's policy under all three rewards
+  and check the diagonal dominates. It needs no new code —
+  `evaluate.py --profile <Y> --app runs/prof-<X>-s1/app.pth --path
+  runs/prof-<X>-s1/path.pth` — and it is `RESULTS.md` queue item D2.
+
 ### Implementation levels
 
 Three options, increasing power and cost. `QoEWeights` is already a per-run
@@ -280,9 +342,28 @@ structure rather than rewriting it.
    learns role-appropriate behavior (contextual / multi-task RL). Fits the
    existing `build_path_state` global-context slot and the App observation, and it
    natively handles roles that **change mid-call** (an attendee starts presenting
-   → the context input flips, no policy swap). Harder to train: pair with domain
-   randomization over roles and return scaling (see `docs/RL_AGENT_DESIGN.md`
-   §3 Tier-2 #7, Tier-3 #9), since reward magnitudes differ across profiles.
+   → the context input flips, no policy swap).
+
+   **Prerequisite found while auditing this: the normalizers confound the role.**
+   `build_app_obs` and `build_path_state` (`src/ns3env/realtime_env.py:164-241`)
+   divide latency and jitter by `weights.latency_norm_ms` / `jitter_norm_ms` — which
+   are *per-profile* (200 / 400 / 800 ms and 50 / 100 / 150 ms). So the role is
+   already encoded in the observation, implicitly and inconsistently: the same 90 ms
+   of measured latency presents as 0.45 to an interactive agent and 0.11 to a passive
+   one. A single conditioned policy therefore cannot distinguish "genuinely high
+   latency" from "relaxed role" unless the normalizers are **fixed across profiles**
+   and the role is supplied as an **explicit** input. That is a small but real change
+   to the observation contract (old checkpoints will not transfer), and it must land
+   before any role-conditioning work, not after.
+
+   Training aid to pair with it: per-episode role randomization, reusing the existing
+   per-episode `DynamicsRandomization` plumbing. The two upgrades previously listed
+   here as companions are no longer prerequisites — domain randomization over
+   *dynamics* measured negative and PopArt was never validated
+   (`docs/RL_AGENT_DESIGN.md` §3 #7, Tier-3 #9). On PopArt the premise is weak
+   anyway: the profile reward-weight sums span only ~1.7× (3.5 / 3.4 / 2.1), which a
+   standard critic handles unaided — measure the per-profile critic target scale
+   before reaching for it.
 3. **Separate policies per role.** Simplest to reason about, most memory, no
    transfer between roles.
 

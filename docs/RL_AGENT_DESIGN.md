@@ -14,7 +14,10 @@ optimize results. Companion to `docs/REWARD_TUNING.md` (the reward side).
 | Credit assignment | `hierarchical_train.py:189` | App action credited with QoE accumulated over the *window* of frames it governed; Path credited per frame |
 | Path arch A (`flat`) | `sac_agent.py` | Fixed-dim MLP; `num_paths`-D action softmaxed into a split |
 | Path arch B (`scoring`) | `scoring_sac_agent.py` | Permutation-equivariant: shared per-path encoder actor + masked-softmax split; DeepSets masked-mean twin critic; variable/masked path set |
-| SAC hyperparams | `configs/*.yaml` | `hidden=256, γ=0.99, τ=0.005, lr=3e-4, batch=256, buffer=200k, start_steps=1000, updates_per_step=1, auto_entropy` |
+| SAC hyperparams | `configs/*.yaml` | `hidden=256, γ=0.99, τ=0.005, lr=3e-4, batch=256, buffer=200k, start_steps=1000, updates_per_step=1, auto_entropy`. The headline `dynamic.yaml` adds `critic_layernorm: true`, `prioritized: true`, `updates_per_step: 2` |
+
+Measured outcomes for everything below live in **`docs/RESULTS.md`** — read it before
+quoting any of the Tier-1/2 items as a win.
 
 ## 2. Justification of the design choices
 
@@ -63,10 +66,21 @@ The App/Path split is a **feudal / two-timescale hierarchy**, grounded in:
   the Worker conditions on the Manager's goal — the defining feature of feudal
   control.
 
-This decomposition is also empirically motivated by the repo's own finding
-(`CLAUDE.md`): on the static topology an App-only ablation reaches ~98%, but on
-the dynamic scenario it collapses — i.e. the two levers genuinely need separate,
-differently-paced controllers.
+This decomposition is also empirically motivated by the repo's own finding: an
+App-only ablation reaches ~98% of the full system on the **`four_path.yaml`**
+scenario but collapses on the dynamic one — i.e. the two levers genuinely need
+separate, differently-paced controllers.
+
+**Correction to how that finding used to be stated.** It was summarised as "static ⇒
+App-only is nearly sufficient". That is wrong as a generalisation: the governing
+variable is *per-path headroom homogeneity*, not staticness. `four_path.yaml` has
+four near-equal paths, so an even split is close to optimal by symmetry. On the
+equally static but strongly asymmetric `default.yaml` (8 / 4 / 2 Mbps), `app_only`
+scores **−0.79 against `learned`'s +0.72** — a total collapse (1231 ms latency, 73%
+loss), because an even split overloads the 2 Mbps path until the sender queue
+diverges. `docs/TUNING_DYNAMICS.md` "The quantity that decides it" already states the
+correct criterion (`share ≪ weakest residual`); this is the same claim, and
+`RESULTS.md` §2 is the measurement.
 
 ### 2.3 Why a permutation-equivariant `scoring` path agent
 
@@ -101,9 +115,17 @@ higher UTD, Prioritized Experience Replay, and replay-buffer persistence across
 `--resume`). All are off by default and enabled in `configs/dynamic.yaml`; see
 `docs/PATCH_TIER1_SAMPLE_EFFICIENCY.md`.
 
+> **Implemented ≠ validated.** #1 and #2 have **never been ablated** — there is no
+> flags-off measurement to compare against, so "the biggest expected win" below
+> remains an expectation, not a result. `configs/dynamic_plain.yaml` is the control
+> arm; the experiment is `ROADMAP.md` 1.3 / `RESULTS.md` D3.
+
 1. **Raise the update-to-data ratio (UTD) with critic normalization.** *(done —
-   `critic_layernorm` + `updates_per_step: 10` in `dynamic.yaml`; LayerNorm is
-   threaded into the critic `_mlp`/`_encoder` only, never the policy body.)*
+   `critic_layernorm` + `updates_per_step: 2` in `dynamic.yaml`; LayerNorm is
+   threaded into the critic `_mlp`/`_encoder` only, never the policy body. Note the
+   shipped UTD is **2**, lowered from 10 in commit `9658894` to shorten runs — well
+   below the 10–20 the DroQ recipe is about, so the mechanism is barely exercised
+   even where it is on. Any ablation should include a UTD-10 arm.)*
    `updates_per_step = 1` under-exploits SAC's off-policy advantage precisely
    where samples are most expensive (NS-3). Increasing UTD to 4–20 extracts far
    more learning per frame, but naive high-UTD SAC diverges from Q-overestimation.
@@ -157,6 +179,17 @@ higher UTD, Prioritized Experience Replay, and replay-buffer persistence across
    2019) self-attention pool captures "these two paths fail together," directly
    targeting the correlated-failure dynamics the mean-pool is blind to.
 
+   **Measured: it does not pay off here.** +0.0070 mean QoE against a combined CI of
+   0.0134 (n.s.), and one of three training seeds collapsed (`runs/dyn-attn-s3`:
+   last-5-episode `app_reward_mean` 0.234 and VMAF 57.6, vs 0.543–0.582 / 79.0–80.5
+   for all three plain `scoring` seeds). Neutral in mean, worse in variance —
+   `scoring` stays the
+   default. Plausible reasons the mechanism does not bite: with a single 2-path
+   `corr_group` out of 6 there is little inter-path structure to model, and the
+   correlated failure is *observable* directly in the two paths' own features, so the
+   mean pool is not actually blind to its effects — only to its cause.
+   `RESULTS.md` §5. Single training seed for the mean; re-grade via D1.
+
 6. **Off-policy correction for the manager (HIRO).** As the Path worker's policy
    changes, stored App transitions become stale (the same bitrate goal now yields
    a different windowed outcome). HIRO (Nachum et al., 2018) relabels manager
@@ -172,6 +205,18 @@ higher UTD, Prioritized Experience Replay, and replay-buffer persistence across
    parameters (churn/regime/burst rates) are fixed per config; randomizing them
    per episode (Tobin et al., 2017) trains a policy robust to a *distribution* of
    networks rather than one, improving generalization to unseen NS-3 conditions.
+
+   **Measured: negative.** On the randomized environment itself — the condition DR is
+   supposed to win — the DR policy scores 0.6179 ±0.0025 vs 0.6276 ±0.0068 for the
+   non-DR policy, and trains worse on all three seeds. Reading: the observation
+   carries no signal about which dynamics draw is in force, so the policy cannot
+   *condition* on the randomization; it only sees extra variance, which costs sample
+   efficiency. Consistent with that, DR's clearest effect is to make the even-split
+   `app_only` fallback more robust (0.296 vs 0.054) — it flattens the policy rather
+   than sharpening it. If DR is revisited, the fix implied by this reading is to make
+   the randomization *observable* (feed a regime/context estimate into the state,
+   cf. #4 recurrence), not to widen the sampling ranges. `RESULTS.md` §4. Single
+   training seed; re-grade via D1.
 
 ### Tier 3 — research-grade / exploratory
 
@@ -200,14 +245,30 @@ higher UTD, Prioritized Experience Replay, and replay-buffer persistence across
 - **UTD note interacts with Tier 1**: bumping `updates_per_step` without the
   critic normalization in (1) will likely destabilize — apply them together.
 
-## 4. Recommended first step
+## 4. Recommended next step
 
-Do Tier-1 #1 (critic LayerNorm + higher UTD, DroQ/CrossQ-style) and #2 (PER)
-first: both are localized changes to `sac_agent.py` / `replay_buffer.py`, both
-directly target sample efficiency on expensive NS-3 frames, and both are
-strongly evidenced in the literature. Validate with the existing
-`evaluate.py --ablation` on `configs/dynamic.yaml` across multiple seeds before
-and after.
+*(Superseded: Tier-1 #1/#2/#3 are implemented. What is outstanding is measurement,
+not implementation.)*
+
+**Validate, don't add.** Two of the three architecture upgrades that were added on
+literature grounds (#5 attention pool, #7 domain randomization) turned out not to help
+on this problem, and the two that the whole Tier-1 case rests on (#1 UTD+LayerNorm,
+#2 PER) have never been ablated at all. In that situation another architectural idea
+is worth less than a measurement. In order:
+
+1. **Re-grade #5 and #7 over training seeds** — `scripts/ab_eval.py` now takes one
+   checkpoint per training seed and reports `trainSD` plus a paired per-cell delta.
+   Evaluation-only; the checkpoints already exist (`RESULTS.md` D1).
+2. **Ablate #1 and #2** against `configs/dynamic_plain.yaml` (`RESULTS.md` D3), with a
+   UTD-10 arm — the shipped UTD of 2 barely exercises the DroQ mechanism.
+3. **Then** the next feature: role-conditioned policy (`ROADMAP.md` 4.3), whose real
+   prerequisite is fixing the per-profile normalizers in the observation builders, not
+   #7 as previously assumed.
+
+Tier-2 #4 (history/recurrence) is the one *untried* idea with a mechanism that the
+above results actively support: both the #7 and #5 post-mortems point at the same gap
+— the agent cannot infer the hidden regime from a single frame. Cheap frame-stacking
+before recurrence, as stated in #4.
 
 ## References
 
