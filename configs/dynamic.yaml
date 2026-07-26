@@ -84,7 +84,7 @@ sac:
   # much faster sample efficiency on the dynamic scenario. Do NOT raise
   # updates_per_step without critic_layernorm — a high UTD without normalization
   # diverges.
-  updates_per_step: 10
+  updates_per_step: 2
   critic_layernorm: true
   # Prioritized Experience Replay (P2): focus learning on rare churn/regime/corr
   # events. dropout stays 0 alongside PER (both add variance to the TD target).
@@ -92,7 +92,7 @@ sac:
   auto_entropy: true
 
 run:
-  episodes: 200
+  episodes: 100
   seed: 1
   cap_mbps: 20.0             # generous normalizer (6 paths, regime up to 1.3x)
   out_dir: "runs"

@@ -1,7 +1,15 @@
 # configs/dynamic.yaml + PopArt return scaling (Phase 4.2). Identical to
 # dynamic.yaml except sac.popart: true. Use to A/B PopArt vs plain SAC.
-# NOTE: a PopArt-trained checkpoint must be *evaluated* with a config that also
-# has sac.popart: true (this one), so the critic network shape matches.
+#
+# STATUS: parked / unvalidated. No clean PopArt run has ever been completed, so
+# this config carries no result either way -- it is an optional exploration for
+# after the rest of the roadmap is tested (docs/ROADMAP.md 4.2). If you do run it,
+# watch popart_mu/popart_nu on the *path* critic: they must stay well under ~100
+# (gamma=0.99 over a ~[-1,1] reward), and a runaway there is the known failure mode.
+# NOTE: checkpoints load across the PopArt on/off boundary either way -- the
+# loader folds/injects the running stats (src/rl/sac_agent.load_critic_state_dict),
+# preserving the checkpoint's Q function -- so ab_eval.py can compare a PopArt run
+# against a plain one under this single config.
 
 topology:
   paths:
@@ -63,7 +71,7 @@ sac:
   buffer_size: 200000
   start_steps: 1000
   update_after: 1000
-  updates_per_step: 10
+  updates_per_step: 2
   critic_layernorm: true
   prioritized: true
   auto_entropy: true
@@ -71,7 +79,7 @@ sac:
   popart_beta: 0.001
 
 run:
-  episodes: 200
+  episodes: 100
   seed: 1
   cap_mbps: 20.0
   out_dir: "runs"

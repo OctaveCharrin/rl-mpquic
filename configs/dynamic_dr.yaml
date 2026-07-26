@@ -75,13 +75,13 @@ sac:
   buffer_size: 200000
   start_steps: 1000
   update_after: 1000
-  updates_per_step: 10
+  updates_per_step: 2
   critic_layernorm: true
   prioritized: true
   auto_entropy: true
 
 run:
-  episodes: 200
+  episodes: 100
   seed: 1
   cap_mbps: 20.0
   out_dir: "runs"
