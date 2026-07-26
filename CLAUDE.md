@@ -165,12 +165,12 @@ Training checkpoints every episode; `train.py --resume` continues from the lates
 (useful for interruptible/chunked runs). Add `--persist-buffer` to save/restore
 the replay buffers too, so resumed updates continue instead of refilling cold.
 
-A 100-episode mock run takes ~4 h on this box (16 cores, CPU-only); seeds are
-independent processes, so run an arm's seeds concurrently under `OMP_NUM_THREADS=4`
-rather than sequentially. **All training to date has been `--backend mock`** — NS-3
-has only ever been *evaluated* (a mock-trained policy transfers and still ranks
-first there). `docs/RESULTS.md` is the record of every experiment run so far, what
-it does and does not support, and what to run next.
+**All training to date has been `--backend mock`** — NS-3 has only ever been
+*evaluated* (a mock-trained policy transfers and still ranks first there).
+`docs/RESULTS.md` records every experiment run so far and what it does and does not
+support; `docs/RUNBOOK.md` has the ordered commands for what is still open, plus the
+canonical wall-clock and concurrency facts (including that NS-3 runs cannot be
+parallelized — they collide on a shared-memory segment).
 
 NS-3 changes require a rebuild: `scripts/install_ns3_example.sh` then
 `./ns3 run "ns3ai_realtime_mpquic --selftest"` to validate C++ alone before

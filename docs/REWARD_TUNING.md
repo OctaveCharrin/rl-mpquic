@@ -212,25 +212,13 @@ carries the G.1070-fit result (loss weighted up, delay down — G.1070's loss
 robustness is steep and its delay term weak). Regenerate against real traces with
 `--runs <ab_eval_out>`.
 
-**Measured — the fit passes §5B, and §5C cannot be applied on this scenario.** Full
-numbers in `docs/RESULTS.md` §2. The reading changed once the A/B was re-graded over
-all three training seeds (2026-07-26), so both generations are given here:
-
-- **First reading (checkpoint `-s1` only, 2026-07-24):** provisional STABLE
-  (`learned` 0.7188 > `single` 0.6906), calibrated **UNSTABLE** (`single` 0.7485 vs
-  `learned` 0.7489, a tie, with `single` first on 2 of 3 eval seeds). Verdict:
-  calibrated flagged, provisional accepted.
-- **Corrected reading (3 training checkpoints × 3 eval seeds):** **both** are
-  unstable. Provisional puts `learned` (0.6998) ahead of `single` (0.6906) by 0.0092
-  — against a **trainSD of 0.0169**, and `single` wins all three cells of training
-  seed `default-s3`. Calibrated is worse and now inverted: `single` 0.7485 >
-  `learned` 0.7343, with `learned` failing to top 5 of 9 cells. The earlier
-  "provisional is stable" result was `default-s1` being the best of three draws.
-- The mechanism is unchanged and still visible in the physical metrics: halving `b`
-  (0.5→0.25) and doubling `d` (1→2) makes delay cheap, and the learned policy duly
-  spends +9.6 ms of latency (57.1 vs 47.5 ms) for the same loss. On a 3-path *static*
-  topology the delay term was the only thing separating aggregation from a good
-  single path, so pricing it down erases the multipath incentive.
+**Measured — the fit passes §5B, but §5C cannot be applied on this scenario.**
+Graded over 3 training seeds, `single` sits within the learner's own run-to-run spread
+of `learned` under **both** weight sets — and beats it under the calibrated ones. The
+mechanism is as predicted: halving `b` (0.5→0.25) and doubling `d` (1→2) makes delay
+cheap, and the learned policy duly spends latency for the same loss. An earlier
+single-seed reading called the provisional weights "stable"; that was the best of
+three draws. Numbers and per-cell detail: `docs/RESULTS.md` §2.
 
 **What this means for the gate.** §5C is a test of the *weights*, but on a topology
 where `single` is within learner noise of `learned` it tests the scenario instead —
@@ -308,49 +296,39 @@ below the table.
   itself is low-priority, even loss is relaxed (`d = 0.7`) so it yields path/rate
   budget to higher-value flows.
 
-### Measured (2026-07-24) — level 1 works, and the roles separate
+### Measured — level 1 works, and the roles separate
 
 Level 1 (static named profiles) is implemented and trained on the dynamic 6-path
-scenario, one policy per role. Full tables in `docs/RESULTS.md` §3; the summary:
-
-| | interactive | presenter | passive |
-|---|---|---|---|
-| `deadline_ms` | 180 | 400 | 800 |
-| `learned` QoE | 0.6361 ±0.0030 | 0.7355 ±0.0027 | 0.8080 ±0.0020 |
-| margin over best heuristic | +10.7% | +19.6% | +20.4% |
-| `learned` latency | 49.0 ms | 57.6 ms | 93.1 ms |
-| `learned` bitrate | 2626 kbps | 3304 kbps | 3400 kbps |
-| `app_only` as % of `learned` | 39% | 55% | 81% |
-
-Three things this establishes, and one it does not:
+scenario, one policy per role. **Full tables and every number: `docs/RESULTS.md` §3
+and §3.1.** What the measurement establishes, and what it does not:
 
 - **The reward bundle drives behaviour, not just the score.** Delivered latency and
-  bitrate both rise monotonically as the role relaxes — the policy spends the widened
-  delay budget on quality, which is what the profile is *for*.
-- **Ranking is stable in all three roles** (`learned` first in every eval seed), so
-  the §5C gate that the static calibrated weights failed (§6) is passed here.
+  bitrate both rise monotonically as the role relaxes (`deadline_ms` 180 / 400 / 800)
+  — the policy spends the widened delay budget on quality, which is what the profile
+  is *for*.
+- **`learned` ranks first in every role, by a double-digit margin** over the best
+  heuristic, with the ranking stable across eval seeds — so the §5C gate that the
+  static scenario could not resolve (§6) is passed here.
 - **The scheduler's value is largest where delay is priced hardest** — the `app_only`
-  row. That is a mechanism-level result, not an average.
-- **Partly established: that these are genuinely *different* policies.** Absolute QoE
-  is not comparable across columns (different rewards), so the ordering above is on
-  its own consistent with the roles simply being easier or harder. The
-  **role-transfer matrix** (D2, run 2026-07-26 — `RESULTS.md` §3.1) evaluates each
-  role's policy under all three rewards and asks whether the diagonal dominates. It
-  does for **interactive** (+0.008 over the next best, 3/3 seeds) and **presenter**
-  (+0.013, 3/3), so the specialisation is real. It **fails for passive**: the
-  presenter-trained policy beats the passive-trained one under passive's own reward
-  on 3/3 seeds (−0.020), while delivering 65 ms / 3575 kbps against 93 ms / 3400 kbps
-  — strictly better on both axes.
+  ablation recovers far less of the full system under `interactive` than under
+  `passive`. That is a mechanism-level result, not an average.
+- **Only partly established: that these are genuinely *different* policies.** Absolute
+  QoE is not comparable across roles (different rewards), so the ordering above is on
+  its own consistent with the roles simply being easier or harder. The **role-transfer
+  matrix** (D2, `RESULTS.md` §3.1) settles it by evaluating each role's policy under
+  all three rewards: the diagonal wins for **interactive** and **presenter**, so the
+  specialisation is real — but it **fails for passive**, where the presenter-trained
+  policy wins on every seed while delivering both lower latency *and* higher bitrate.
 
   The likely cause is a *trainability* problem rather than a profile-mechanism one:
   `b_latency: 0.1` prices delay so weakly that the gradient barely penalises a lazy
-  scheduler, and training settles in a local optimum that a stricter-role policy
-  beats on passive's own terms. **Practical implication for anyone adding a profile:
-  a weight can be too small to learn against.** If a role needs a near-zero term,
+  scheduler, and training settles in a local optimum that a stricter-role policy beats
+  on passive's own terms. **Practical implication for anyone adding a profile: a
+  weight can be too small to learn against.** If a role needs a near-zero term,
   consider keeping the weight moderate and widening `latency_norm_ms` instead — the
   normalizer relaxes the term without flattening its gradient near the operating
-  point. This is untested, but it is the cheap thing to try before concluding the
-  passive profile is misconfigured.
+  point. Untested, but the cheap thing to try before concluding the passive profile is
+  misconfigured.
 
 ### Implementation levels
 

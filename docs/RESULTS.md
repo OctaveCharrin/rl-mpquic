@@ -1,6 +1,6 @@
 # Results — the evidence ledger
 
-What the experiments in `runs/train_and_compare_cmd.md` actually produced (executed
+What the experiments in the `RUNBOOK.md` appendix actually produced (executed
 2026-07-24 → 2026-07-26, at commit `641f8ac`). Companion to `docs/ROADMAP.md` (the
 plan) and `docs/EXPERIMENTS.md` (the space of things that *can* be run); this file
 is the record of what *was* run and what it showed — including the negative results.
@@ -86,8 +86,16 @@ larger than trainSD, before any weight set is accepted or rejected. Until then t
 calibrated weights stay in `configs/calibrated.yaml` as a documented fit and the
 **provisional** weights remain what every dynamic and profile run below actually used.
 
-The optional re-fit against real visited traces (`calibrate_reward.py --runs`) was
-not run — `configs/calibrated.yaml` carries the synthetic-corpus fit.
+**On the "re-fit against real visited traces".** It was *attempted* in the original
+batch and silently produced the synthetic answer: `--runs` pointed at `runs/ab-reward`,
+a directory no step ever created, and `corpus_from_runs` globbed nothing and returned
+an empty corpus — leaving a report byte-identical to the synthetic one. That failure
+mode is now a hard error (`calibrate_reward.py` exits non-zero if `--runs` yields no
+samples). Re-run against real traces (1200 samples from
+`runs/ab-attn-3seed/attn/seed-1000-t0`), the fit lands on the **same** `b = c = 0.25,
+d = 2.0` as the synthetic corpus — so the fit itself is not corpus-sensitive, and
+`configs/calibrated.yaml` stands either way. The §5C problem above is about the
+*scenario*, not the corpus.
 
 ---
 
@@ -380,23 +388,6 @@ CLI arg — new code on both sides of the bridge, not currently written.)
 
 ### Commands
 
-**D2b** — matched-budget, 3-seed role training (the missing seeds; `-s1` for
-presenter/passive already exists at 100 episodes and can be reused, but
-`prof-interactive-s1` is a 200-episode run and should be retrained at 100 for a clean
-comparison):
-
-```bash
-for prof in interactive presenter passive; do
-  for s in 1 2 3; do
-    OMP_NUM_THREADS=4 uv run python train.py --config configs/dynamic.yaml \
-        --profile $prof --backend mock --episodes 100 --seed $s \
-        --out-dir runs/prof2-$prof-s$s &
-  done
-  wait   # 3-up per role; ~4.5 h per role, ~13 h total
-done
-# then re-run §3 and §3.1 against runs/prof2-* (same commands as D2 below)
-```
-
 **D1** — the four comparisons over all three training seeds per arm. `trainSD` and
 the paired delta are what to read:
 
@@ -444,11 +435,9 @@ runs is the spread *across roles*, not across training seeds — it is meaningfu
 (a small one means the three policies are interchangeable) but it is not the §8.1
 reliability number.
 
-**D3** — see the header of `configs/dynamic_plain.yaml` for the train + A/B commands.
+**D2b, D3, D6, D4, D5** — see `docs/RUNBOOK.md`, which is the executable form of this
+queue and carries the measured wall-clock and the per-backend concurrency rules.
 
-**D4 / D5** — NS-3; `runs/train_and_compare_cmd.md` §6 has the evaluation form, and
-`train.py --backend ns3` the training form. Time one short run first (§9 note).
-
-**Scheduling note.** Every arm so far ran sequentially (`dyn-s1` 21:03 → `s2` 00:59
-→ `s3` 05:11). This box has 16 cores and no GPU; running an arm's 3 seeds
-concurrently under `OMP_NUM_THREADS=4` should cut a 3-seed arm from ~13 h to ~5 h.
+Wall-clock and concurrency facts for planning any of these live in one place —
+`RUNBOOK.md`'s "Scheduling facts" table — including the measured NS-3 training cost
+and the fact that NS-3 runs cannot be parallelized.

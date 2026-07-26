@@ -113,7 +113,7 @@ Ordered by expected return-on-effort for *this* codebase.
 **Status: Tier-1 #1, #2, #3 are implemented** (DroQ-style critic LayerNorm +
 higher UTD, Prioritized Experience Replay, and replay-buffer persistence across
 `--resume`). All are off by default and enabled in `configs/dynamic.yaml`; see
-`docs/PATCH_TIER1_SAMPLE_EFFICIENCY.md`.
+`docs/ROADMAP.md` Phase 1.
 
 > **Implemented ≠ validated.** #1 and #2 have **never been ablated** — there is no
 > flags-off measurement to compare against, so "the biggest expected win" below
@@ -179,20 +179,16 @@ higher UTD, Prioritized Experience Replay, and replay-buffer persistence across
    2019) self-attention pool captures "these two paths fail together," directly
    targeting the correlated-failure dynamics the mean-pool is blind to.
 
-   **Measured over 3 training seeds: it does not pay off here.** The paired delta is
-   +0.083 ±0.087 *in favour of plain `scoring`* — n.s., with the point estimate
-   against attention (the earlier single-seed reading of +0.0070 in attention's favour
-   was `dyn-attn-s1`, the healthy seed). The number that decides it is **trainSD
-   0.151 vs 0.013**: one of three seeds collapsed (`runs/dyn-attn-s3`, last-5-episode
-   `app_reward_mean` 0.234 and VMAF 57.6, vs 0.543–0.582 / 79.0–80.5 for all three
-   plain `scoring` seeds), and in all three of its evaluation cells `learned` is
-   beaten by `webrtc` and by the `app_only` ablation. Neutral in mean, decisively
-   worse in variance — `scoring` stays the
-   default. Plausible reasons the mechanism does not bite: with a single 2-path
+   **Measured over 3 training seeds: it does not pay off here.** The paired delta runs
+   *against* attention and sits inside its CI, and one seed of three collapsed
+   outright, giving a training-seed spread an order of magnitude above the plain arm's
+   (the earlier single-seed reading that favoured attention was the healthy seed).
+   Neutral in mean, decisively worse in variance — `scoring` stays the
+   default. Numbers: `RESULTS.md` §5.
+   Plausible reasons the mechanism does not bite: with a single 2-path
    `corr_group` out of 6 there is little inter-path structure to model, and the
    correlated failure is *observable* directly in the two paths' own features, so the
    mean pool is not actually blind to its effects — only to its cause.
-   `RESULTS.md` §5.
 
 6. **Off-policy correction for the manager (HIRO).** As the Path worker's policy
    changes, stored App transitions become stale (the same bitrate goal now yields
@@ -210,24 +206,23 @@ higher UTD, Prioritized Experience Replay, and replay-buffer persistence across
    per episode (Tobin et al., 2017) trains a policy robust to a *distribution* of
    networks rather than one, improving generalization to unseen NS-3 conditions.
 
-   **Measured over 3 training seeds: negative.** The DR policy scores 0.5902 ±0.0136
-   vs 0.6168 ±0.0080 for the non-DR policy — a paired −0.027 that **loses all nine
-   evaluation cells** — and trains worse on all three seeds. Reading: the observation
-   carries no signal about which dynamics draw is in force, so the policy cannot
-   *condition* on the randomization; it only sees extra variance, which costs sample
-   efficiency. Consistent with that, DR's clearest effect is to make the even-split
-   `app_only` fallback more robust (0.299 vs 0.155) — it flattens the policy rather
-   than sharpening it.
+   **Measured over 3 training seeds: negative.** DR loses every evaluation cell and
+   trains worse on all three seeds. Reading: the observation carries no signal about
+   which dynamics draw is in force, so the policy cannot *condition* on the
+   randomization; it only sees extra variance, which costs sample efficiency.
+   Consistent with that, DR's clearest effect is to make the even-split `app_only`
+   fallback more robust — it flattens the policy rather than sharpening it.
+   Numbers: `RESULTS.md` §4.
 
    **Scope of that claim.** `dynamics.randomize` is read only by the training loop
    (`hierarchical_train.py`); `evaluate.py` never resamples, so `dynamic_dr.yaml` and
    `dynamic.yaml` denote the *same* evaluation environment and both arms were graded
    on the nominal one. So this measures DR's **cost**, not its intended benefit.
    Generalisation to *unseen* networks — the thing DR is for — requires held-out env
-   configs and remains untested (`RESULTS.md` D6). If DR is revisited, the fix implied
-   by the reading above is to make the randomization *observable* (feed a
+   configs and remains untested (D6, `RUNBOOK.md` Step 3). If DR is revisited, the fix
+   implied by the reading above is to make the randomization *observable* (feed a
    regime/context estimate into the state, cf. #4 recurrence), not to widen the
-   sampling ranges. `RESULTS.md` §4.
+   sampling ranges.
 
 ### Tier 3 — research-grade / exploratory
 
@@ -267,11 +262,10 @@ on this problem, and the two that the whole Tier-1 case rests on (#1 UTD+LayerNo
 #2 PER) have never been ablated at all. In that situation another architectural idea
 is worth less than a measurement. In order:
 
-1. ~~**Re-grade #5 and #7 over training seeds**~~ — **done** (2026-07-26,
-   `RESULTS.md` D1). Both verdicts survived and hardened: #7 is now a paired −0.027
-   losing 9/9 cells, #5 is n.s. with a trainSD of 0.151. The same pass also overturned
-   the reward-calibration reading (`RESULTS.md` §2) — worth noting as evidence that
-   the single-training-seed problem was not confined to the two negative results.
+1. ~~**Re-grade #5 and #7 over training seeds**~~ — **done** (D1). Both verdicts
+   survived and hardened, and the same pass overturned the reward-calibration reading
+   (`RESULTS.md` §2) — evidence that the single-training-seed problem was not confined
+   to the two negative results.
 2. **Ablate #1 and #2** against `configs/dynamic_plain.yaml` (`RESULTS.md` D3), with a
    UTD-10 arm — the shipped UTD of 2 barely exercises the DroQ mechanism. This is now
    the largest unevidenced claim in the repo, behind only D2b (putting a training-seed

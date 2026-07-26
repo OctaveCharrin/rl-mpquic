@@ -1,8 +1,9 @@
 # Experiment runbook — what to run next, in order
 
-Successor to `runs/train_and_compare_cmd.md` (which is the record of the
-2026-07-24…26 batch, all of it now graded in `docs/RESULTS.md`). Everything below
-is the **remaining** queue: D2b → D3 → D6 → D4 → D5, ordered by evidence per hour.
+Everything below is the **remaining** queue: D2b → D3 → D6 → D4 → D5, ordered by
+evidence per hour. The commands that produced the *completed* 2026-07-24…26 batch are
+kept in the appendix at the end of this file, since `RESULTS.md` §1 cites them as the
+provenance of every result.
 
 Run from the repo root. Each step is self-contained; you can stop between steps.
 After each step, `docs/RESULTS.md` names the section its result belongs in.
@@ -40,8 +41,15 @@ NS-3 only (skip unless you intend to reach steps 4–5):
 ```bash
 export NS3_DIR=/home/ubuntu/ns-3-dev
 bash scripts/install_ns3_example.sh              # rebuilds if C++ changed
-(cd $NS3_DIR && ./ns3 run "ns3ai_realtime_mpquic --selftest")   # must exit 0
+(cd $NS3_DIR && ./ns3 run "ns3ai_realtime_mpquic --selftest")   # C++ alone; must exit 0
 uv run python scripts/parity_check.py            # mock vs NS-3 loss-regime guard
+
+# End-to-end bridge check: 2 episodes of 4 s through the real shared-memory loop.
+# The selftest above exercises C++ only and parity_check uses a fixed policy, so this
+# is the only preflight step that runs the actual Python->shm->NS-3->Python round trip
+# with a learner attached. ~1 min.
+uv run python train.py --config configs/smoke.yaml --backend ns3 \
+    --out-dir /tmp/rl-mpquic-smoke && echo "bridge OK"
 ```
 
 ---
@@ -66,6 +74,8 @@ for prof in interactive presenter passive; do
   wait
 done
 ```
+
+# TODO: Done till here
 
 Then re-grade §3 (per-role baselines, now with `trainSD`):
 
@@ -138,7 +148,7 @@ sed 's/^  updates_per_step: 2$/  updates_per_step: 10/' configs/dynamic.yaml \
     > configs/dynamic_utd10.yaml
 for s in 1 2 3; do
   OMP_NUM_THREADS=4 uv run python train.py --config configs/dynamic_utd10.yaml \
-      --backend mock --episodes 100 --seed "$s" \
+      --backend mock --episodes 50 --seed "$s" \
       --out-dir "runs/dyn-utd10-s$s" > "runs/dyn-utd10-s$s.log" 2>&1 &
 done
 wait   # NOTE: ~5x the updates per step -> budget well beyond 5 h; consider 50 episodes
@@ -269,3 +279,94 @@ state — never having trained on NS-3 — is not.
 - Artifacts: `ab_summary.csv` (flat table), `ab_summary.json` (`sets`,
   `paired_delta`, `ranking_stability`, `meta.train_checkpoints`), and per-cell
   `<arm>/seed-<eseed>[-t<i>]/evaluation_results.json` with full distributions.
+
+---
+
+## Appendix — the completed 2026-07-24…26 batch (historical)
+
+The commands that produced every result in `docs/RESULTS.md`, kept verbatim because
+§1 of that file cites them as provenance. **Do not re-run these** — the outputs are on
+disk under `runs/` and the queue above supersedes them. Preserved here rather than in
+`runs/train_and_compare_cmd.md` because `.gitignore` excludes `runs*/`, which left the
+cited provenance record outside version control.
+
+Two things in this batch are now known to be wrong, and are corrected in place below:
+the DR A/B does **not** evaluate on a randomized env (`randomize` is training-only —
+`RESULTS.md` §4), and `--runs runs/ab-reward` pointed at a directory no step created,
+so the "real trace" calibration silently produced the synthetic fit (`REWARD_TUNING`
+§6). The `ab_eval.py` invocations here pass a single checkpoint per arm; the
+multi-training-seed form that superseded them is in `RESULTS.md` §9.
+
+```bash
+cd ~/rl-mpquic
+uv sync --extra dev
+uv run pytest -q
+
+# --- 0. G.1070 calibration -------------------------------------------------
+uv run python scripts/calibrate_reward.py --out runs/calib_synth.json
+# Against real visited traces -- point --runs at an eval output that EXISTS
+# (this originally named runs/ab-reward, which was never created):
+uv run python scripts/calibrate_reward.py --runs runs/ab-default --out runs/calib_real.json
+
+# --- 1. Phase 2: provisional vs G.1070-calibrated reward (static, flat) ----
+for s in 1 2 3; do
+  uv run python train.py --config configs/default.yaml    --seed $s --out-dir runs/default-s$s
+  uv run python train.py --config configs/calibrated.yaml --seed $s --out-dir runs/calibrated-s$s
+done
+# Each evaluated UNDER ITS OWN reward; compare physical metrics, not QoE:
+uv run python scripts/ab_eval.py --config configs/default.yaml \
+    --app runs/default-s1/app.pth --path runs/default-s1/path.pth \
+    --seeds 1000 2000 3000 --out runs/ab-default
+uv run python scripts/ab_eval.py --config configs/calibrated.yaml \
+    --app runs/calibrated-s1/app.pth --path runs/calibrated-s1/path.pth \
+    --seeds 1000 2000 3000 --out runs/ab-calibrated
+
+# --- 2. Phase 3: role profiles --------------------------------------------
+for prof in interactive presenter passive; do
+  uv run python train.py --config configs/dynamic.yaml --profile $prof \
+      --seed 1 --out-dir runs/prof-$prof-s1
+  uv run python scripts/ab_eval.py --config configs/dynamic.yaml --profile $prof \
+      --app runs/prof-$prof-s1/app.pth --path runs/prof-$prof-s1/path.pth \
+      --seeds 1000 2000 3000 --out runs/ab-prof-$prof
+done
+uv run python evaluate.py --config configs/dynamic.yaml --profile presenter \
+    --app runs/prof-presenter-s1/app.pth --path runs/prof-presenter-s1/path.pth \
+    --ablation --out runs/eval-presenter
+
+# --- 3. Phase 4.1: domain randomization -----------------------------------
+for s in 1 2 3; do
+  uv run python train.py --config configs/dynamic.yaml    --seed $s --out-dir runs/dyn-s$s
+  uv run python train.py --config configs/dynamic_dr.yaml --seed $s --out-dir runs/dyn-dr-s$s
+done
+# NOTE: despite --config dynamic_dr.yaml this grades both arms on the NOMINAL env.
+uv run python scripts/ab_eval.py --config configs/dynamic_dr.yaml \
+    --app   runs/dyn-dr-s1/app.pth --path   runs/dyn-dr-s1/path.pth --label-a DR \
+    --app-b runs/dyn-s1/app.pth    --path-b runs/dyn-s1/path.pth    --label-b noDR \
+    --seeds 1000 2000 3000 --out runs/ab-dr
+
+# --- 4. Phase 4.2: PopArt (parked -- never converged) ----------------------
+for s in 1 2; do
+  uv run python train.py --config configs/dynamic_popart.yaml --seed $s --out-dir runs/popart-smoke-s$s
+done
+# Evaluate a PopArt model under a PopArt config so the critic shape matches.
+
+# --- 5. Phase 4.4: attention pool vs masked mean ---------------------------
+for s in 1 2 3; do
+  uv run python train.py --config configs/dynamic_attn.yaml --seed $s --out-dir runs/dyn-attn-s$s
+done
+uv run python scripts/ab_eval.py --config configs/dynamic.yaml \
+    --app   runs/dyn-attn-s1/app.pth --path   runs/dyn-attn-s1/path.pth --label-a attn \
+    --app-b runs/dyn-s1/app.pth      --path-b runs/dyn-s1/path.pth      --label-b mean \
+    --seeds 1000 2000 3000 --out runs/ab-attn
+
+# --- 6. NS-3 spot-check ----------------------------------------------------
+uv run python scripts/parity_check.py --config configs/dynamic.yaml
+uv run python evaluate.py --config configs/dynamic.yaml --backend ns3 \
+    --app runs/dyn-s1/app.pth --path runs/dyn-s1/path.pth --ablation --out runs/eval-ns3
+```
+
+Batch notes worth keeping: a real A/B needs ≥2–3 seeds per config; compare mode
+(`--app-b`/`--path-b`) grades both policy sets under **one** `--config` reward, which
+is fair for architecture ablations but not for reward ablations; and each checkpoint
+self-tags its arch, so evaluation auto-detects `flat`/`scoring`/`scoring_attn` —
+PopArt is the exception and needs a PopArt config to rebuild matching critic heads.

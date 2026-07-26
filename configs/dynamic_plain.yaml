@@ -1,5 +1,5 @@
 # configs/dynamic.yaml with the Tier-1 sample-efficiency knobs OFF — the control
-# arm for the P1/P2 ablation (docs/PATCH_TIER1_SAMPLE_EFFICIENCY.md, "Acceptance").
+# arm for the P1/P2 ablation (docs/ROADMAP.md 1.3, docs/RUNBOOK.md Step 2).
 # Identical to dynamic.yaml except the three `sac:` keys below, so a DroQ/PER
 # comparison changes only the learner, not the scenario or the reward.
 #

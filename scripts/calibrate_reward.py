@@ -250,6 +250,21 @@ def main() -> int:
     if args.runs:
         real = corpus_from_runs(args.runs)
         print(f"ingested {len(real)} samples from {args.runs}")
+        # Fail loudly rather than silently emitting the synthetic-only fit. A missing
+        # or trace-free --runs dir makes `corpus_from_runs` glob nothing and return
+        # [], which used to leave a report indistinguishable from --no-runs: that is
+        # exactly how runs.old/calib_real.json ended up byte-identical to
+        # calib_synth.json (the dir it pointed at was never created).
+        if not real:
+            print(
+                f"error: --runs {args.runs} yielded 0 samples -- no "
+                "evaluation_results.json with a 'qoe_components' block found under it. "
+                "Refusing to write a report labelled as a real-trace fit. Run an "
+                "evaluation first (scripts/ab_eval.py writes per-cell "
+                "evaluation_results.json), or drop --runs for the synthetic corpus.",
+                file=sys.stderr,
+            )
+            return 2
         corpus += real
     if not corpus:
         print("empty corpus (use synthetic or --runs)", file=sys.stderr)

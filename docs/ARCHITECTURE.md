@@ -6,6 +6,13 @@ simulator (the "body"), the shared-memory bridge, the observation/reward layer,
 and the dual-agent Soft Actor-Critic controller (the "brain") — at a level of
 detail sufficient to reproduce, extend, or critique the design.
 
+This is the **single system document**: both the narrative/rationale ("why it is
+built this way") and the implementation spec you build and modify against (exact
+shapes, formulas, control flow, and the file/function each lives in). It absorbed
+the former `IMPLEMENTATION.md`, which restated the same mechanism at a different
+level of detail. Companions: `RESULTS.md` for what the system was measured to do,
+`RUNBOOK.md` for how to run it, `OVERVIEW.md` for the repository inventory.
+
 ---
 
 ## Table of Contents
@@ -22,6 +29,9 @@ detail sufficient to reproduce, extend, or critique the design.
 10. [End-to-end worked example: the life of one frame](#10-end-to-end-worked-example-the-life-of-one-frame)
 11. [Design rationale, assumptions, and limitations](#11-design-rationale-assumptions-and-limitations)
 12. [Appendix: dimensions, constants, and file map](#12-appendix-dimensions-constants-and-file-map)
+
+Sections 3 and 5–9 double as the implementation spec; §9.3 lists the CLI entry
+points and §12 the constants and file map.
 
 ---
 
@@ -448,9 +458,20 @@ queue, so aggregate magnitudes differ even when the dynamics match. (iii)
 Correlated-failure group indices `≥` the topology's path count are dropped — a
 non-issue now that the topology is forwarded (§3.1), so `configs/dynamic.yaml`'s
 `corr_groups: [[4, 5]]` is in-range on the 6-path NS-3 set.
-`scripts/parity_check.py` is the CI guard for this contract: it runs the same
-neutral even-split policy through both backends (mock in-process, NS-3 via
-`--selftest`) and asserts the loss regimes match.
+`scripts/parity_check.py` is the guard for this contract: it runs the same neutral
+even-split policy through both backends (mock in-process, NS-3 via `--selftest`) and
+asserts the loss regimes match. It is **run manually** — this repository has no CI —
+so it is a preflight step in `RUNBOOK.md`, not an automatic gate.
+
+### 3.10 Config → topology wiring
+
+One YAML drives both backends (`src/train/config.py`). The `topology.paths` list of
+`{rate, delay, cross_frac}` becomes NS-3 link attributes **and** the mock's per-path
+baselines (`rate → base_mbps`, `delay → base_rtt = 2×delay`, `cross_frac → mean
+cross`). The path list is serialized to the NS-3 CLI as a `paths` argument (an empty
+arg keeps the C++ built-in default topology). `dynamics:` and `transport:` are
+forwarded the same way. This is what lets a single config file — `configs/dynamic.yaml`
+— drive the same 6-path scenario on either body without a rebuild.
 
 ---
 
@@ -1005,12 +1026,24 @@ continue past it — so every transition (including the final partial App window
 stored with `done = False`, bootstrapping the value off the next state rather than
 cutting the return. This keeps both policies horizon-agnostic (consistent with the
 App agent not observing episode progress, §6.1) and is the standard finite-horizon
-correction (Pardo et al., *Time Limits in RL*, 2018). The loop logs per-episode
-mean QoE,
-mean path reward, mean bitrate/latency/loss/VMAF, and at the end writes
-`app.pth`, `path.pth`, and a `stats.json` history to the run directory. A
-`finally` block guarantees `dp.close()` (hence `ACT_TERMINATE` and shared-memory
-release) even on exceptions.
+correction (Pardo et al., *Time Limits in RL*, 2018).
+
+A third detail matters for the App agent specifically: its warm-up thresholds are
+scaled down by `frames_per_app` (`_app_sac_config` divides `start_steps` and
+`update_after` by 30, floored at 50), because it steps 30× less often than the Path
+agent and would otherwise still be acting uniformly at random long after the Path
+agent had started learning.
+
+**Checkpointing and lifecycle.** `app.pth` and `path.pth` are written **after every
+episode**, not at the end of the run, so an interrupted train still leaves a usable
+latest model — this is what makes long runs safely chunkable. `--resume` reloads the
+latest pair and skips the uniform-random warm-up; by default the replay buffer
+restarts empty (updates resume once it refills), and `--persist-buffer` saves and
+restores it so updates continue immediately instead of refilling cold. Per-episode
+logging covers mean QoE, mean path reward, and mean bitrate/latency/loss/VMAF, with
+the full history written to `stats.json` in the run directory. A `finally` block
+guarantees `dp.close()` (hence `ACT_TERMINATE` and shared-memory release) even on
+exceptions.
 
 ---
 
@@ -1048,6 +1081,57 @@ agent, feeding it the matching (flat vs structured) observation. Each rollout al
 records two dynamics diagnostics per frame — the **active-path count** and the
 **split entropy** (nats; 0 = one path, `ln k` = even over `k` paths) — summarized
 alongside the QoE components.
+
+### 9.1 What each rollout records
+
+Everything lands in `<out_dir>/evaluation_results.json` (turned into figures by
+`evaluation/generate_figures.py`). Default eval seed `1000`; each policy's episode
+`e` uses `seed + e`, so all policies see identical conditions. Per policy, across all
+episodes (`_rollout`):
+
+- **Aggregate stats** — mean/std/p50/p95/min/max of QoE, VMAF, latency, jitter, loss,
+  bitrate, throughput.
+- **Decision (inference) time** of each agent call, measured *around the policy
+  callable only*, so the learned policy's figure includes observation-build plus
+  forward pass while the baselines capture their cheap heuristic compute. Reported as
+  `app_decision_ms` / `path_decision_ms` (the printed table shows the Path p50).
+  Policies get 10 dummy calls first to stabilize torch's first-call latency.
+- **`deadline_miss_rate`** — fraction of frames with `loss ≥ 0.999`.
+- **Dynamics diagnostics per frame** — `active_paths` and `split_entropy`.
+- One **representative per-frame trace** (episode 0) for the time-series and split
+  plots.
+
+### 9.2 The two headline scenarios
+
+| Scenario | Config | Paths | Dynamics | Path arch | Purpose |
+|---|---|---|---|---|---|
+| Static, no dominant path | `configs/four_path.yaml` | 4 | off | `flat` | Show aggregation beats single-best and proportional; the scheduler earns a modest QoE gain. Ablation → `app_only` ≈ full system. |
+| Non-stationary | `configs/dynamic.yaml` | 6 (min 3 active) | churn + regime + burst + corr `[[4,5]]` | `scoring` | Make the split decision matter; ablation → `app_only` collapses. |
+
+Both run on **either** backend — mock for iteration, NS-3 for confirmation. The
+`dynamic.yaml` NS-3 run exercises the mirrored C++ dynamics (§3.9), and
+`parity_check.py` guards that the two backends agree on loss regime.
+
+### 9.3 CLI entry points
+
+```bash
+# train (mock, static four-path):
+uv run python train.py --config configs/four_path.yaml --backend mock --episodes 50
+# train (mock, dynamic + scoring path agent):
+uv run python train.py --config configs/dynamic.yaml   --backend mock --episodes 100
+# evaluate with the single-agent ablations:
+uv run python evaluate.py --config configs/dynamic.yaml --backend mock \
+    --app runs/<run>/app.pth --path runs/<run>/path.pth --ablation
+# NS-3 backend + UDP subflows:
+uv run python train.py --config configs/dynamic.yaml --backend ns3 --ns3-transport udp
+```
+
+`--backend {mock,ns3}`, `--profile`, `--ns3-transport {tcp,udp}`, `--learned-vmaf`,
+`--resume`, `--persist-buffer` and `--figures` are the main knobs. NS-3 requires a
+build first (`scripts/install_ns3_example.sh`, then
+`./ns3 run "ns3ai_realtime_mpquic --selftest"` to validate the C++ alone). For
+comparing two trained policies, `scripts/ab_eval.py` is the ruler — see
+`docs/RUNBOOK.md`.
 
 ---
 
@@ -1126,7 +1210,8 @@ bridge's hot loop). Episodes reset in-band to respect ns3-ai's single-creator
 constraint while keeping congestion state warm across episodes — which makes the
 non-stationarity more realistic but means episodes are not i.i.d. The mock backend
 is a queueing surrogate, not a packet simulator; it is calibrated to match
-*observable* behavior and is used for development/CI, with NS-3 reserved for
+*observable* behavior and is used for development and the test suite, with NS-3
+reserved for
 final results.
 
 **Natural extensions.** Swap TCP for the `signetlabdei/quic` NS-3 module behind
@@ -1159,6 +1244,7 @@ mobility per episode for domain randomization.
 |---|---|---|
 | fps / app period / deadline | 30 / 1 s / 180 ms | `configs/default.yaml`, C++ CLI |
 | bitrate range / init | 300–6000 / 1500 kbps | `video` |
+| keyframe interval / frame-size jitter | 30 (one I-frame/s) / 0.25 | `VideoSourceConfig` |
 | reward weights `a,b,c,d` | 1.0, 0.5, 0.5, 1.0 | `reward` |
 | utilization reward `e_util` / `util_norm_kbps` | 0.0 (off) / 3300 kbps; `0.25` in four-path/dynamic configs (learned-VMAF only) | `QoEWeights`, `reward` |
 | latency / jitter normalizers | 200 / 50 ms | `QoEWeights` |
@@ -1175,6 +1261,7 @@ mobility per episode for domain randomization.
 | `cap_mbps` (throughput normalizer) | 12 (4-path) / 10 (legacy 3-path) | `configs/*.yaml` |
 | paths (rate/delay/cross), legacy mock | 8/4/2 Mbps · 10/17/30 ms · 0.45/0.65/0.35 | `configs/default.yaml` |
 | kMaxPaths | 8 | `realtime_mpquic.h` |
+| EWMA gains (both backends) | jitter .3, app-loss .1, throughput .3, aggregate RTT .2, per-path throughput .4; socket/UDP sRTT .15 | `dataplane.py`, `realtime_mpquic.cc` |
 
 **File map:**
 
@@ -1198,10 +1285,13 @@ mobility per episode for domain randomization.
 | `src/rl/app_agent.py`, `src/rl/path_agent.py` | action-space wrappers (the Path wrapper dispatches flat vs scoring) |
 | `src/train/config.py` | YAML → typed config; backend factories |
 | `src/train/hierarchical_train.py` | dual-cadence training loop |
-| `src/train/evaluate.py` | rollout + baselines |
+| `src/train/evaluate.py` | rollout + baselines + ablation |
+| `scripts/ab_eval.py` | the A/B ruler: (checkpoint × eval-seed) grid, `trainSD`, paired delta |
+| `scripts/calibrate_reward.py` + `src/ns3env/g1070.py` | G.1070 opinion-model oracle + reward-weight calibration |
 | `train.py`, `evaluate.py` | thin CLIs (incl. `--ns3-transport tcp|udp`) |
 | `evaluation/generate_figures.py` | post-hoc figure/plot generation from eval outputs |
-| `configs/dynamic.yaml` | non-stationary, variable-path-count scenario (`path_arch: scoring`) |
+| `configs/four_path.yaml`, `configs/dynamic.yaml` | the two headline scenarios (§9.2) |
+| `docs/RESULTS.md`, `docs/RUNBOOK.md` | measured evidence; ordered commands for the open experiments |
 | `docs/TUNING_DYNAMICS.md` | practical guide to tuning the dynamics parameters |
 | `tests/` | mock-only unit + smoke tests (incl. `test_dynamics.py`, `test_scoring_agent.py`) |
 

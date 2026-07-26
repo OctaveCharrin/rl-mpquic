@@ -139,7 +139,7 @@ Off by default → the network is a static seasonal-capacity model (legacy behav
 | **`dynamic_dr.yaml`** | mock | 6-path | + **domain randomization** | `scoring` | provisional + `e_util` | DroQ + PER | Robustness to a family of networks (4.1) — *measured negative* |
 | **`dynamic_attn.yaml`** | mock/ns3 | 6-path | full | **`scoring_attn`** | provisional + `e_util` | DroQ + PER | Attention pool vs mean pool on corr-failures (4.4) — *measured n.s.* |
 | **`dynamic_popart.yaml`** | mock/ns3 | 6-path | full | `scoring` | provisional + `e_util` | DroQ + PER + **PopArt** | PopArt return scaling ablation (4.2) — *parked, never cleanly run* |
-| **`smoke.yaml`** | mock | tiny | off | `flat` | provisional | plain | Fast smoke / CI |
+| **`smoke.yaml`** | ns3/mock | 4-path tiny | off | `flat` | provisional | plain | 2 episodes × 4 s: the end-to-end bridge check in `RUNBOOK.md` Step 0 |
 | **`profiles/{interactive,presenter,passive}.yaml`** | — | — | — | — | **role reward + deadline** | — | Merged onto a base via `--profile` |
 
 ---
@@ -222,23 +222,13 @@ Concretely, the project explores:
   independently ablatable.
 - **Two bodies** (mock + NS-3) with a parity guard, so results transfer.
 
-**Measured over 3 training seeds, and it did not pay off** (`RESULTS.md` §4–§5):
-domain randomization (4.1) costs 0.027 QoE and loses 9/9 evaluation cells on the
-nominal env — though its intended *benefit* on held-out envs has never been tested,
-because `dynamics.randomize` applies during training only (D6). The attention pool
-(4.4) is not significant in mean and has a trainSD of 0.151 against plain `scoring`'s
-0.013. Both remain in the codebase, off by default — they are results, not dead code.
-
-**Implemented but never measured** — the honest gap in the above matrix:
-- **DroQ (`critic_layernorm` + UTD) and PER** are enabled in every dynamic config but
-  have **no flags-off comparison**. `dynamic_plain.yaml` is the control; the experiment
-  is `ROADMAP.md` 1.3.
-- **PopArt** — parked, no clean run.
-- The **learned-VMAF quality model** (`reward.use_learned_vmaf`) — every result to date
-  uses the log curve.
-- The **`ns3` backend as a training environment** — all 20 training runs are `mock`.
-  NS-3 has only ever been evaluated (and a mock-trained policy does transfer to it and
-  still rank first, `RESULTS.md` §7).
+**What is *measured* vs merely implemented is tracked in one place: `RESULTS.md` §8.**
+Read it before treating anything in the matrix above as a capability. The short form:
+domain randomization (4.1) and the attention pool (4.4) were both measured over 3
+training seeds and **did not pay off** — they stay in the tree, off by default, as
+results rather than dead code. DroQ, PER, PopArt, the learned-VMAF quality model and
+NS-3-as-a-training-environment are all **implemented but unmeasured**; each has a
+queued experiment in `RUNBOOK.md`.
 
 **Sketched / not yet built** (the next frontier, per `docs/ROADMAP.md`):
 - **4.3 Role-conditioned single policy** — feed the profile into the observation so one

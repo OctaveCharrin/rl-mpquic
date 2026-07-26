@@ -9,13 +9,16 @@ dependencies = [
     "numpy>=1.24.0",
     "torch>=2.0.0",
     "pyyaml>=6.0",
+    # Nothing in this repo imports psutil -- it is required by `ns3ai_utils`, which
+    # ships inside the ns3-ai contrib tree rather than on PyPI, so its dependencies
+    # cannot be resolved transitively. Removing this breaks `--backend ns3` only,
+    # and only at runtime. Do not "clean it up" on the strength of a grep.
     "psutil>=5.9.0",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0.0",
-    "pytest-cov>=4.0.0",
 ]
 viz = [
     "matplotlib>=3.7",

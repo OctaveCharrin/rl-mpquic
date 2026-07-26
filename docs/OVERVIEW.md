@@ -158,7 +158,8 @@ importable packages (the last two carry a one-line package docstring).
 - **`dynamic_popart.yaml`** — `dynamic.yaml` + **PopArt** return scaling. *Parked
   optional exploration — implemented but never cleanly run; see `ROADMAP.md` 4.2.*
 - **`four_path.yaml`** — a 4-path static variant (an intermediate scenario).
-- **`smoke.yaml`** — a tiny, fast config used for smoke tests.
+- **`smoke.yaml`** — 2 episodes × 4 s; the end-to-end Python⇄shm⇄NS-3 bridge check
+  run as preflight in `RUNBOOK.md` Step 0.
 - **`profiles/`** — role/use-case reward+deadline bundles, selected via `profile:` or
   `--profile` (deep-merged over a base config):
   - **`interactive.yaml`** — two-way conversational video (most delay-sensitive).
@@ -212,28 +213,25 @@ importable packages (the last two carry a one-line package docstring).
 
 ## `docs/` — design documentation
 
-- **`RESULTS.md`** — **the evidence ledger**: what every experiment in
-  `runs/train_and_compare_cmd.md` actually produced, which claims that does and does
-  not support, and the D1–D6 queue of experiments still needed. Read this before
-  quoting any result.
-- **`RUNBOOK.md`** — the **ordered commands** for the experiments still outstanding
-  (D2b → D3 → D6 → D4 → D5), with measured wall-clock and the concurrency rules for
-  each backend. `RESULTS.md` §9 says *why* each one matters; this says *how to run it*.
-- **`ARCHITECTURE.md`** — the narrative/rationale system architecture report.
-- **`IMPLEMENTATION.md`** — the implementation spec (exact shapes, formulas, control
-  flow, and the file/function each lives in).
-- **`REWARD_TUNING.md`** — justification of the reward coefficients, the calibration
-  protocol (§5), and the role-profile design (§7).
-- **`RL_AGENT_DESIGN.md`** — justification of the agent architecture and the prioritized
-  list of improvements (the "tiers"), with done-markers.
-- **`PATCH_TIER1_SAMPLE_EFFICIENCY.md`** — the (completed) work order for the P1/P2/P3
-  sample-efficiency upgrades.
-- **`ROADMAP.md`** — the sequenced plan across Phases 0–5, with current status.
-- **`TUNING_DYNAMICS.md`** — how to move the network along the axis where the Path agent
-  starts to matter (making the hierarchy earn its keep).
-- **`SLIDES.md`** — a Marp slide deck summarizing the project for the lab.
-- **`T-REC-G.1070-201806.pdf`** — the ITU-T G.1070 standard, the reference for the
-  calibration oracle. *(Untracked in git — a copyrighted document.)*
+Eleven files, each canonical for exactly one thing. If two of them disagree, the one
+named here for that topic wins.
+
+| File | Canonical for |
+|---|---|
+| **`RESULTS.md`** | **The evidence ledger** — every measured number, with the artifact it came from, plus what each claim does and does not support (§8) and the experiment queue (§9). Read before quoting any result. |
+| **`THESIS_BRIEF.md`** | **Why any of this matters** — how the repo maps onto the thesis's Chapter 5, the three claims that chapter must license, the work items (W1–W5) that would license them, and the priority order that follows. Canonical when `RUNBOOK.md`'s evidence-per-hour ordering and the thesis's needs disagree. |
+| **`RUNBOOK.md`** | **The ordered commands** for the outstanding experiments (D2b → D3 → D6 → D4 → D5), with measured wall-clock and per-backend concurrency rules. Its appendix preserves the completed 2026-07 batch that `RESULTS.md` §1 cites as provenance. |
+| **`ARCHITECTURE.md`** | **The system document** — rationale *and* implementation spec: topology, bridge, observations, rewards, agents, training loop, exact shapes/constants/file map. (Absorbed the former `IMPLEMENTATION.md`.) |
+| **`REWARD_TUNING.md`** | Why the reward coefficients are what they are, the calibration protocol (§5), and the role-profile design (§7). |
+| **`RL_AGENT_DESIGN.md`** | Why the agent architecture is what it is, plus the prioritized improvement tiers with done-markers. |
+| **`ROADMAP.md`** | The sequenced plan across Phases 0–6 and what order to do it in. |
+| **`EXPERIMENTS.md`** | The *space* of runnable experiments — the axes, the config preset matrix, the baselines/ablations catalogue. |
+| **`TUNING_DYNAMICS.md`** | How to move the network along the axis where the Path agent starts to matter. |
+| **`SLIDES.md`** | A Marp deck for the lab. **Frozen at 2026-07-10** — its numbers predate `RESULTS.md` and its figure links are dead; kept as a historical artifact, not a current summary. |
+
+The ITU-T G.1070 standard PDF, the reference behind `src/ns3env/g1070.py`, is *not*
+vendored here — it is copyrighted. Obtain it from the ITU if you need the source
+tables; the coefficients actually used are transcribed in `g1070.py`.
 
 ---
 

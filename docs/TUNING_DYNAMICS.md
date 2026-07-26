@@ -118,12 +118,9 @@ parameters.
      cleanly, the scenario will separate; if *both* drown at every useful
      bitrate, it is over-tightened. (Pattern: `probe_oracle.py` from the
      2026-07-02 session — even 25–55% vs adaptive 2–5% loss at 2.5–3 Mbps.)
-3. Train. Budget **4–4.5 h for a 100-episode mock run** on this box (16 cores, no
-   GPU; measured from `runs/dyn-s*` timestamps). NS-3 training time is **unmeasured**
-   — no training run has ever used `--backend ns3` (`docs/RESULTS.md` §8) — and should
-   be expected to be at least as slow, so time one short run before committing to a
-   sweep. Seeds are independent processes: run an arm's 3 seeds concurrently under
-   `OMP_NUM_THREADS=4` rather than sequentially.
+3. Train. Costs and concurrency rules are in `docs/RUNBOOK.md` ("Scheduling facts") —
+   the one that bites here is that **NS-3 runs cannot be parallelized**, so an NS-3
+   sweep is strictly sequential where a mock sweep is 3-up.
    `uv run python train.py --config configs/dynamic.yaml --backend ns3 --ns3-transport udp --episodes 100 --seed 1 --out-dir runs/<name>`
 4. Evaluate with ablations:
    `uv run python evaluate.py --config configs/dynamic.yaml --backend ns3 --ns3-transport udp --app runs/<name>/app.pth --path runs/<name>/path.pth --ablation --figures --out runs/<name>/eval`
