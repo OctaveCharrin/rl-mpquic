@@ -5,7 +5,9 @@ work. **Status: Phases 0–1 done; Phase 2 (G.1070 calibration), Phase 3 (role
 profiles), and the executable parts of Phase 4 (4.1 domain randomization, 4.2
 PopArt, 4.4 attention pool) are implemented — all off by default / additive. 2.1
 (deadline softening) was skipped by decision; 4.3 (role-conditioned policy) and
-4.5 (recurrence/HIRO) remain sketched.**
+4.5 (recurrence/HIRO) remain sketched. 4.2 (PopArt) is implemented but **parked
+and unvalidated** — an optional exploration to pick up once everything else is
+tested; see the note under Phase 4.**
 
 Companion docs (the "what" and "why"; this file is the "in what order"):
 - `docs/REWARD_TUNING.md` — reward coefficient justification, calibration
@@ -59,10 +61,32 @@ Phase-2 calibration loop.
 | # | Task | Why here | Effort | Source |
 |---|------|----------|--------|--------|
 | 4.1 | **Domain randomization over `DynamicsConfig`** per episode | Needed for robust and role-conditioned policies; machinery already exists | S–M | `RL_AGENT_DESIGN` Tier-2 #7 |
-| 4.2 | **Return/reward scaling (PopArt)** | Profiles have different reward magnitudes → needed before mixing them in one policy | M | Tier-3 #9 |
-| 4.3 | **Role-conditioned single policy** (feed profile into obs) — profiles **level 2** | Handles mid-call presenter hand-off natively; depends on 4.1 + 4.2 | L | `REWARD_TUNING` §7 level 2 |
+| 4.2 | **Return/reward scaling (PopArt)** — *implemented, parked (optional)* | Profiles have different reward magnitudes → *might* be needed before mixing them in one policy | M | Tier-3 #9 |
+| 4.3 | **Role-conditioned single policy** (feed profile into obs) — profiles **level 2** | Handles mid-call presenter hand-off natively; depends on 4.1 (4.2 only if measurement says so) | L | `REWARD_TUNING` §7 level 2 |
 | 4.4 | **Set-Transformer attention pool in scoring critic** | Targets `corr_groups` (mean-pool is blind to it); *independent* — slot in any time after Phase 1 | M | Tier-2 #5 |
 | 4.5 | Recurrence/history (POMDP); HIRO manager off-policy correction | Diminishing returns; only if 4.1–4.4 leave gaps | L | Tier-2 #4/#6 |
+
+**Note on 4.2 (PopArt) — parked.** The code exists, is off by default, and is
+identity-when-off, but **no clean PopArt run has ever been completed**, so it has
+neither a positive nor a negative result behind it. Treat it as an optional
+exploration to revisit only after the rest of the roadmap is tested. Two reasons it
+sits low on the priority list:
+
+- *The motivating premise is weak here.* PopArt targets return scales spanning
+  orders of magnitude (raw Atari scores). In this project γ=0.99 over a roughly
+  `[-1, 1]` per-frame reward bounds returns at ~100, and the profile reward-weight
+  sums span only ~1.7x (interactive 3.5, presenter 3.4, passive 2.1). A standard
+  critic handles that range unaided.
+- *It is therefore a conditional, not an automatic, prerequisite for 4.3.* When
+  role-conditioning is built, first **measure** whether the return scale actually
+  differs across profiles (train one profile per seed, compare the critics' target
+  scale). Turn PopArt on only if that measurement justifies it.
+
+If it is ever revisited: watch `popart_mu`/`popart_nu` on the **path** critic during
+training (readable from the checkpoint's `["critic"]` dict). They must stay well
+under ~100; a runaway there is the known failure mode (fixed 2026-07-25 by
+denormalizing TD targets with the *target* critic's own Polyak-lagged stats instead
+of the online critic's, which had fed the online mean back into the bootstrap).
 
 ## Phase 5 — Capstone (optional)
 

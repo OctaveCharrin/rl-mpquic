@@ -177,12 +177,16 @@ higher UTD, Prioritized Experience Replay, and replay-buffer persistence across
 
 8. **N-step returns for the fast Path agent** to accelerate credit assignment
    over the per-frame horizon (with the usual off-policy caveats).
-9. **Reward/return scaling (PopArt)** *(done — `SACConfig.popart` (+ `popart_beta`),
-   off by default. Both `QNetwork` and `ScoringQNetwork` normalize critic targets by
-   a running mean/std and rescale their output layers to preserve outputs on stat
-   shifts (van Hasselt et al., 2016); every PopArt method is the identity when off,
-   so plain SAC is byte-identical.)* So the App (windowed) and Path (per-frame)
-   magnitudes don't need hand-balanced learning rates.
+9. **Reward/return scaling (PopArt)** *(implemented but **parked / unvalidated** —
+   `SACConfig.popart` (+ `popart_beta`), off by default. Both `QNetwork` and
+   `ScoringQNetwork` normalize critic targets by a running mean/std and rescale their
+   output layers to preserve outputs on stat shifts (van Hasselt et al., 2016); every
+   PopArt method is the identity when off, so plain SAC is byte-identical.)* The idea
+   is that the App (windowed) and Path (per-frame) magnitudes then don't need
+   hand-balanced learning rates. **No clean PopArt run has been completed**, so there
+   is no evidence either way — and the premise is weak in this project, where γ=0.99
+   over a roughly `[-1, 1]` reward bounds returns at ~100. Optional exploration for
+   after the rest of the roadmap is tested; see `ROADMAP.md` Phase 4 note on 4.2.
 10. **Distributional critics** (QR-DQN/IQN-style) to better model the heavy-tailed
     latency under bursts.
 

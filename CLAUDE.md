@@ -55,6 +55,13 @@ side is the "brain"; the C++ NS-3 scenario is a thin "body".
   `QNetwork`/`ScoringQNetwork` — identity when off) and a **Set-Transformer
   attention-pool** scoring critic (`path_arch: scoring_attn`, `ScoringAttnSACAgent`;
   masked self-attention across paths before the mean pool, targeting `corr_groups`).
+  **PopArt is parked**: implemented and correct as far as it is tested, but never
+  cleanly trained end-to-end, so it carries no result either way. Leave it off; treat
+  it as an optional exploration for after the rest of the roadmap is tested
+  (`docs/ROADMAP.md` 4.2). `load_critic_state_dict` (in `sac_agent.py`) translates
+  checkpoints across the PopArt on/off boundary, so a `popart` config and a plain one
+  can load each other's checkpoints — that is what lets `scripts/ab_eval.py` compare
+  the two arms under a single config.
 - `src/train/` — config loader, the dual-cadence training loop, evaluation+baselines.
 - `train.py` / `evaluate.py` — thin CLIs only.
 

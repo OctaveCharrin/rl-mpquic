@@ -87,9 +87,11 @@ importable packages (the last two carry a one-line package docstring).
 ### `src/rl/` — the reinforcement-learning agents
 
 - **`sac_agent.py`** — the generic Soft Actor-Critic: `GaussianPolicy`, twin
-  `QNetwork` (with the optional **PopArt** return-scaling head), `SACConfig` (all
-  hyperparameters + the DroQ/PER/PopArt knobs), and `SACAgent`. Operates in a
-  normalized `[-1,1]` action space.
+  `QNetwork` (with the optional, *parked* **PopArt** return-scaling head), `SACConfig`
+  (all hyperparameters + the DroQ/PER/PopArt knobs), and `SACAgent`. Operates in a
+  normalized `[-1,1]` action space. `load_critic_state_dict` translates a checkpoint
+  across the PopArt on/off boundary (folding or injecting the running stats) so
+  checkpoints stay mutually loadable whatever the flag says.
 - **`scoring_sac_agent.py`** — the permutation-equivariant SAC for a *variable* path
   set: `ScoringGaussianPolicy`, the DeepSets `ScoringQNetwork`, the `_MaskedSAB`
   Set-Transformer attention block, `ScoringSACAgent` (masked-mean pool), and
@@ -149,7 +151,8 @@ importable packages (the last two carry a one-line package docstring).
   dynamics.
 - **`dynamic_attn.yaml`** — `dynamic.yaml` with the **`scoring_attn`** attention-pool
   critic.
-- **`dynamic_popart.yaml`** — `dynamic.yaml` + **PopArt** return scaling.
+- **`dynamic_popart.yaml`** — `dynamic.yaml` + **PopArt** return scaling. *Parked
+  optional exploration — implemented but never cleanly run; see `ROADMAP.md` 4.2.*
 - **`four_path.yaml`** — a 4-path static variant (an intermediate scenario).
 - **`smoke.yaml`** — a tiny, fast config used for smoke tests.
 - **`profiles/`** — role/use-case reward+deadline bundles, selected via `profile:` or

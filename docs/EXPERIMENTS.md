@@ -35,7 +35,7 @@ large — the shipped configs are curated presets, not the only possibilities.
 | **Path agent architecture** | `flat` · `scoring` · `scoring_attn` | `run.path_arch` |
 | **Sample-efficiency (DroQ)** | critic LayerNorm + higher UTD | `sac.critic_layernorm`, `sac.updates_per_step` |
 | **Replay prioritization (PER)** | uniform · prioritized | `sac.prioritized` |
-| **Return scaling (PopArt)** | off · on | `sac.popart` |
+| **Return scaling (PopArt)** *(parked)* | off · on | `sac.popart` |
 | **Entropy temperature** | auto-tuned · fixed | `sac.auto_entropy` |
 | **Run length / seeds** | episodes, seed, resume, buffer persistence | `--episodes/--seed/--resume/--persist-buffer` |
 
@@ -72,7 +72,7 @@ These are algorithmic options layered on the SAC core (`src/rl/sac_agent.py`,
 | **Auto entropy** | `sac.auto_entropy` *(on by default)* | Self-tunes the exploration temperature |
 | **DroQ recipe** | `sac.critic_layernorm` (+ `critic_dropout`) with high `sac.updates_per_step` | Critic normalization enabling a high update-to-data ratio → sample efficiency |
 | **Prioritized Experience Replay (PER)** | `sac.prioritized` (+ `per_alpha/per_beta0/per_beta_steps`) | Focus learning on rare events (churn/regime/corr) |
-| **PopArt return scaling** | `sac.popart` (+ `popart_beta`) | Normalize critic targets so App (windowed) & Path (per-frame) reward magnitudes coexist |
+| **PopArt return scaling** *(parked)* | `sac.popart` (+ `popart_beta`) | Normalize critic targets so App (windowed) & Path (per-frame) reward magnitudes coexist. Optional exploration, never cleanly run — see `ROADMAP.md` 4.2 |
 | **Buffer persistence** | `--persist-buffer` | Save/restore replay buffers across `--resume` (warm resume) |
 
 ---
@@ -133,7 +133,7 @@ Off by default → the network is a static seasonal-capacity model (legacy behav
 | **`dynamic.yaml`** | mock/ns3 | 6-path | churn+regime+burst+corr | `scoring` | provisional + `e_util` | **DroQ + PER** | The headline non-stationary scenario |
 | **`dynamic_dr.yaml`** | mock | 6-path | + **domain randomization** | `scoring` | provisional + `e_util` | DroQ + PER | Robustness to a family of networks (4.1) |
 | **`dynamic_attn.yaml`** | mock/ns3 | 6-path | full | **`scoring_attn`** | provisional + `e_util` | DroQ + PER | Attention pool vs mean pool on corr-failures (4.4) |
-| **`dynamic_popart.yaml`** | mock/ns3 | 6-path | full | `scoring` | provisional + `e_util` | DroQ + PER + **PopArt** | PopArt return scaling ablation (4.2) |
+| **`dynamic_popart.yaml`** | mock/ns3 | 6-path | full | `scoring` | provisional + `e_util` | DroQ + PER + **PopArt** | PopArt return scaling ablation (4.2) — *parked, never cleanly run* |
 | **`smoke.yaml`** | mock | tiny | off | `flat` | provisional | plain | Fast smoke / CI |
 | **`profiles/{interactive,presenter,passive}.yaml`** | — | — | — | — | **role reward + deadline** | — | Merged onto a base via `--profile` |
 
@@ -193,7 +193,8 @@ Provided by `evaluate.py` (no training needed for the heuristics):
 
 **Implemented and composable today** — you can train any combination of:
 `{mock|ns3} × {static|dynamic ± domain-randomization} × {tcp|udp} × {log-VMAF|learned} ×
-{provisional|calibrated|profile} × {flat|scoring|scoring_attn} × {±DroQ, ±PER, ±PopArt}`.
+{provisional|calibrated|profile} × {flat|scoring|scoring_attn} × {±DroQ, ±PER, ±PopArt}`
+(PopArt is implemented but *parked and unvalidated* — see `ROADMAP.md` 4.2).
 
 Concretely, the project explores:
 - **Two-timescale hierarchical control** (App bitrate over Path split) — the core thesis.
@@ -205,7 +206,8 @@ Concretely, the project explores:
   `docs/TUNING_DYNAMICS.md`.
 - **Standards-grounded reward** — G.1070/G.114/Y.1541-anchored weights with an actual
   calibration pipeline, plus **G.1010 role profiles**.
-- **Sample-efficiency research knobs** — DroQ, PER, PopArt — each independently ablatable.
+- **Sample-efficiency research knobs** — DroQ, PER (and PopArt, parked) — each
+  independently ablatable.
 - **Two bodies** (mock + NS-3) with a parity guard, so results transfer.
 
 **Sketched / not yet built** (the next frontier, per `docs/ROADMAP.md`):

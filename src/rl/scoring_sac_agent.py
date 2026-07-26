@@ -34,7 +34,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .replay_buffer import PrioritizedStructuredReplayBuffer, StructuredReplayBuffer
-from .sac_agent import SACConfig
+from .sac_agent import SACConfig, load_critic_state_dict
 
 _LOG_STD_MIN = -20.0
 _LOG_STD_MAX = 2.0
@@ -195,6 +195,10 @@ class ScoringQNetwork(nn.Module):
             return y
         return (y - self.popart_mu) / self._sigma()
 
+    def output_heads(self):
+        """The final Linear of each twin (the layers PopArt rescales)."""
+        return (self.head1, self.head2)
+
     @torch.no_grad()
     def update_popart(self, targets: torch.Tensor) -> None:
         if not self.popart:
@@ -206,7 +210,7 @@ class ScoringQNetwork(nn.Module):
         self.popart_nu.mul_(1.0 - b).add_(b * targets.pow(2).mean())
         new_sigma = self._sigma()
         scale = old_sigma / new_sigma
-        for head in (self.head1, self.head2):
+        for head in self.output_heads():
             head.weight.mul_(scale)
             head.bias.copy_((old_sigma * head.bias + old_mu - self.popart_mu) / new_sigma)
 
@@ -332,10 +336,15 @@ class ScoringSACAgent:
         # --- critic ---
         # PopArt (identity when off): denormalize target-net outputs, refresh the
         # running stats from the real TD target, re-normalize for the regression.
+        # Denormalize with the *target* net's own (Polyak-lagged) stats, not the
+        # online stats: the target head is itself lagged, so pairing it with the
+        # current μ/σ injects the online mean into the bootstrap and lets μ/σ run
+        # away. Matching lagged head to lagged stats restores the standard
+        # r + γ·V_target contraction.
         with torch.no_grad():
             next_act, next_logp, _ = self.policy.sample(n_glob, n_paths, n_mask)
             q1_t, q2_t = self.critic_target(n_glob, n_paths, n_mask, next_act)
-            q1_t, q2_t = self.critic.denormalize(q1_t), self.critic.denormalize(q2_t)
+            q1_t, q2_t = self.critic_target.denormalize(q1_t), self.critic_target.denormalize(q2_t)
             q_t = torch.min(q1_t, q2_t) - self.alpha * next_logp
             target_raw = rew + self.cfg.gamma * (1.0 - done) * q_t
             self.critic.update_popart(target_raw)
@@ -377,9 +386,16 @@ class ScoringSACAgent:
             alpha_loss_val = float(alpha_loss.item())
 
         # --- target Polyak update ---
+        # Parameters *and* (when on) the PopArt running stats track the online net,
+        # so the target head and the stats it is denormalized by stay consistent.
         with torch.no_grad():
             for p, tp in zip(self.critic.parameters(), self.critic_target.parameters()):
                 tp.mul_(1.0 - self.cfg.tau).add_(self.cfg.tau * p)
+            if self.cfg.popart:
+                for buf in ("popart_mu", "popart_nu"):
+                    getattr(self.critic_target, buf).mul_(1.0 - self.cfg.tau).add_(
+                        self.cfg.tau * getattr(self.critic, buf)
+                    )
 
         return {
             "critic_loss": float(critic_loss.item()),
@@ -404,8 +420,8 @@ class ScoringSACAgent:
 
     def load_state_dict(self, sd: Dict[str, object]) -> None:
         self.policy.load_state_dict(sd["policy"])
-        self.critic.load_state_dict(sd["critic"])
-        self.critic_target.load_state_dict(sd["critic_target"])
+        load_critic_state_dict(self.critic, sd["critic"])
+        load_critic_state_dict(self.critic_target, sd["critic_target"])
         with torch.no_grad():
             self.log_alpha.copy_(torch.as_tensor(sd["log_alpha"], device=self.device))
 

@@ -161,6 +161,10 @@ class QNetwork(nn.Module):
             return y
         return (y - self.popart_mu) / self._sigma()
 
+    def output_heads(self):
+        """The final Linear of each twin (the layers PopArt rescales)."""
+        return (self.q1[-1], self.q2[-1])
+
     @torch.no_grad()
     def update_popart(self, targets: torch.Tensor) -> None:
         """EMA-update the running stats and rescale output layers to preserve outputs."""
@@ -173,9 +177,46 @@ class QNetwork(nn.Module):
         self.popart_nu.mul_(1.0 - b).add_(b * targets.pow(2).mean())
         new_sigma = self._sigma()
         scale = old_sigma / new_sigma
-        for head in (self.q1[-1], self.q2[-1]):  # final Linear of each twin
+        for head in self.output_heads():
             head.weight.mul_(scale)
             head.bias.copy_((old_sigma * head.bias + old_mu - self.popart_mu) / new_sigma)
+
+
+def load_critic_state_dict(critic, sd: Dict[str, torch.Tensor]) -> None:
+    """Load a critic state dict, translating across a PopArt on/off mismatch.
+
+    A PopArt-trained critic carries ``popart_mu``/``popart_nu`` buffers and its
+    heads emit *normalized* values; a plain one has neither. A/B evaluation loads
+    both kinds of checkpoint under a single config (``scripts/ab_eval.py``), so
+    translate instead of failing on the missing/unexpected keys:
+
+    * PopArt net, plain checkpoint -> identity stats (mu=0, nu=1). Exact: with
+      sigma=1, mu=0 the normalized space *is* the real one.
+    * plain net, PopArt checkpoint -> fold the stats into the output heads
+      (``w *= sigma``, ``b = sigma*b + mu``), which is exactly what
+      :meth:`QNetwork.denormalize` would have applied to their outputs.
+
+    Both directions preserve the checkpoint's Q function, so a translated critic
+    can be evaluated or resumed under the new setting.
+    """
+    sd = dict(sd)
+    mu = sd.pop("popart_mu", None)
+    nu = sd.pop("popart_nu", None)
+    if critic.popart:
+        sd["popart_mu"] = torch.zeros(1) if mu is None else mu
+        sd["popart_nu"] = torch.ones(1) if nu is None else nu
+        critic.load_state_dict(sd)
+        return
+    critic.load_state_dict(sd)
+    if mu is None:
+        return
+    with torch.no_grad():
+        dev = next(critic.parameters()).device
+        mu = mu.to(dev)
+        sigma = (nu.to(dev) - mu.pow(2)).clamp(min=1e-4).sqrt()
+        for head in critic.output_heads():
+            head.weight.mul_(sigma)
+            head.bias.mul_(sigma).add_(mu)
 
 
 class SACAgent:
@@ -291,10 +332,15 @@ class SACAgent:
         # PopArt: target-net outputs are denormalized to real values (identity when
         # off), the running stats are refreshed from the real TD target, and the
         # target is re-normalized for the (normalized-space) critic regression.
+        # Denormalize with the *target* net's own (Polyak-lagged) stats, not the
+        # online stats: the target head is itself lagged, so pairing it with the
+        # current μ/σ injects the online mean into the bootstrap and lets μ/σ run
+        # away. Matching lagged head to lagged stats restores the standard
+        # r + γ·V_target contraction.
         with torch.no_grad():
             next_act, next_logp, _ = self.policy.sample(next_obs)
             q1_t, q2_t = self.critic_target(next_obs, next_act)
-            q1_t, q2_t = self.critic.denormalize(q1_t), self.critic.denormalize(q2_t)
+            q1_t, q2_t = self.critic_target.denormalize(q1_t), self.critic_target.denormalize(q2_t)
             q_t = torch.min(q1_t, q2_t) - self.alpha * next_logp
             target_raw = rew + self.cfg.gamma * (1.0 - done) * q_t
             self.critic.update_popart(target_raw)
@@ -335,9 +381,16 @@ class SACAgent:
             alpha_loss_val = float(alpha_loss.item())
 
         # --- target Polyak update ---
+        # Parameters *and* (when on) the PopArt running stats track the online net,
+        # so the target head and the stats it is denormalized by stay consistent.
         with torch.no_grad():
             for p, tp in zip(self.critic.parameters(), self.critic_target.parameters()):
                 tp.mul_(1.0 - self.cfg.tau).add_(self.cfg.tau * p)
+            if self.cfg.popart:
+                for buf in ("popart_mu", "popart_nu"):
+                    getattr(self.critic_target, buf).mul_(1.0 - self.cfg.tau).add_(
+                        self.cfg.tau * getattr(self.critic, buf)
+                    )
 
         return {
             "critic_loss": float(critic_loss.item()),
@@ -358,8 +411,8 @@ class SACAgent:
 
     def load_state_dict(self, sd: Dict[str, object]) -> None:
         self.policy.load_state_dict(sd["policy"])
-        self.critic.load_state_dict(sd["critic"])
-        self.critic_target.load_state_dict(sd["critic_target"])
+        load_critic_state_dict(self.critic, sd["critic"])
+        load_critic_state_dict(self.critic_target, sd["critic_target"])
         with torch.no_grad():
             self.log_alpha.copy_(torch.as_tensor(sd["log_alpha"], device=self.device))
 
