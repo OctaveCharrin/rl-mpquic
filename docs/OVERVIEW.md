@@ -214,8 +214,11 @@ importable packages (the last two carry a one-line package docstring).
 
 - **`RESULTS.md`** — **the evidence ledger**: what every experiment in
   `runs/train_and_compare_cmd.md` actually produced, which claims that does and does
-  not support, and the D1–D5 queue of experiments still needed. Read this before
+  not support, and the D1–D6 queue of experiments still needed. Read this before
   quoting any result.
+- **`RUNBOOK.md`** — the **ordered commands** for the experiments still outstanding
+  (D2b → D3 → D6 → D4 → D5), with measured wall-clock and the concurrency rules for
+  each backend. `RESULTS.md` §9 says *why* each one matters; this says *how to run it*.
 - **`ARCHITECTURE.md`** — the narrative/rationale system architecture report.
 - **`IMPLEMENTATION.md`** — the implementation spec (exact shapes, formulas, control
   flow, and the file/function each lives in).
@@ -268,4 +271,5 @@ importable packages (the last two carry a one-line package docstring).
 | Calibrate reward weights | `scripts/calibrate_reward.py` + `src/ns3env/g1070.py` |
 | Know what a change *did* help, historically | `docs/RESULTS.md` |
 | Find the next thing worth doing | `docs/RESULTS.md` §9, `docs/ROADMAP.md` |
+| Actually run it | `docs/RUNBOOK.md` |
 | Understand the *why* | `docs/ARCHITECTURE.md`, `docs/RL_AGENT_DESIGN.md`, `docs/REWARD_TUNING.md` |

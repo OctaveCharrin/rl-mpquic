@@ -13,10 +13,10 @@ of this bought:
 
 | | outcome |
 |---|---|
-| Phase 3 role profiles | **positive**, the headline result (+10.7…20.4% over the best heuristic, ranking stable in all three roles) |
-| Phase 2 calibrated reward | **fails its own §5C check** on the static scenario (ranking unstable); the fit is kept, the provisional weights stay the default |
-| 4.1 domain randomization | **negative** — no better than no-DR on the randomized env, and worse to train |
-| 4.4 attention pool | **not significant** in mean, and one training seed of three collapsed |
+| Phase 3 role profiles | **positive**, the headline result (+10.7…20.4% over the best heuristic, ranking stable in all three roles). But the *cross-role* matrix (D2) holds only 2 of 3 diagonals — the passive policy loses to the presenter policy under passive's own reward |
+| Phase 2 calibrated reward | **the static scenario cannot judge it.** Graded over 3 training seeds, `single` is within trainSD of `learned` under the provisional weights too, so *both* sets fail §5C there. The fit is kept, the provisional weights stay the default |
+| 4.1 domain randomization | **negative** — costs 0.027 QoE on the nominal env, losing 9/9 cells, and worse to train. Its *benefit* (held-out envs) has never been tested: `randomize` applies only during training |
+| 4.4 attention pool | **not significant** in mean (paired delta runs against it), and trainSD 0.151 vs 0.013 — one training seed of three collapsed |
 | 4.2 PopArt | **still unmeasured** — parked, see the note under Phase 4 |
 | 1.1 / 1.2 DroQ + PER | **still unmeasured** — the ablation was never run; see 1.3 |
 
@@ -92,8 +92,18 @@ all three roles across all eval seeds, beating the best heuristic by +10.7% / +1
 role-appropriately: latency 49 → 58 → 93 ms and bitrate 2626 → 3304 → 3400 kbps as
 the role relaxes. The `app_only` ablation reaches 39% / 55% / 81% of the full system,
 i.e. the scheduler contributes most where delay is priced hardest. `RESULTS.md` §3.
-**Missing validation:** the cross-role transfer matrix (D2) — without it, "the policy
-is role-specific" rests on behaviour, not on a policy-vs-policy comparison.
+
+**Cross-role validation (D2, 2026-07-26) — partly positive.** Evaluating every
+role-trained policy under every role: the diagonal wins the **interactive** column
+(+0.008, 3/3 seeds) and the **presenter** column (+0.013 over the next best, 3/3),
+but **loses the passive column** — the presenter-trained policy beats the
+passive-trained one under passive's own reward on all three seeds (−0.020), while
+running *faster and at higher bitrate* (65 ms / 3575 kbps vs 93 ms / 3400 kbps).
+Reading: `b_latency: 0.1` removes enough gradient pressure that passive training
+settles in a lazier local optimum. A relaxed role is not an easy one to learn.
+`RESULTS.md` §3.1. **Remaining gap:** each role is still one training seed, and
+`prof-interactive-s1` had double the budget — D2b in `RESULTS.md` §9 is the fix and
+is now the highest-value run on the board.
 
 ## Phase 4 — Architecture upgrades enabling level-2 profiles (research-grade)
 
@@ -105,21 +115,29 @@ is role-specific" rests on behaviour, not on a policy-vs-policy comparison.
 | 4.4 | **Set-Transformer attention pool in scoring critic** — *implemented; measured **not significant***  | Targeted `corr_groups` (mean-pool is blind to it); *independent* — slot in any time after Phase 1 | M | Tier-2 #5 |
 | 4.5 | Recurrence/history (POMDP); HIRO manager off-policy correction | Diminishing returns; only if 4.1–4.4 leave gaps | L | Tier-2 #4/#6 |
 
-**Note on 4.1 (domain randomization) — measured negative.** On the randomized
-environment itself, the DR-trained policy scores 0.6179 ±0.0025 against 0.6276
-±0.0068 for the non-DR policy, and DR trains worse (lower reward, higher loss on all
-three seeds). Reading: the observation carries no signal about *which* dynamics draw
-is in force, so widening the training distribution costs sample efficiency and buys
-no adaptation. DR *does* make the even-split `app_only` fallback more robust
-(0.296 vs 0.054), consistent with it flattening the policy rather than sharpening it.
-`RESULTS.md` §4. **Single training seed — re-grade via D1 before this is final.**
+**Note on 4.1 (domain randomization) — measured negative, but read what was
+measured.** Graded over 3 training seeds (D1): the DR policy scores 0.5902 ±0.0136
+against 0.6168 ±0.0080, a **paired −0.027 losing all 9 cells**, and DR trains worse
+(lower reward, higher loss on all three seeds). Reading: the observation carries no
+signal about *which* dynamics draw is in force, so widening the training distribution
+costs sample efficiency and buys no adaptation. DR *does* make the even-split
+`app_only` fallback more robust (0.299 vs 0.155), consistent with it flattening the
+policy rather than sharpening it.
+**Caveat that changes the claim's scope:** `dynamics.randomize` is consumed only in
+`hierarchical_train.py` — `evaluate.py` never resamples, so both arms were graded on
+the *nominal* env, not a randomized one. What is measured is DR's **cost**; its
+intended **benefit** (generalising to unseen networks) needs held-out env configs and
+has never been tested. That is D6 in `RESULTS.md` §9. `RESULTS.md` §4.
 
-**Note on 4.4 (attention pool) — measured not significant.** +0.0070 mean QoE against
-a combined CI of 0.0134, and one of three training seeds (`runs/dyn-attn-s3`)
-collapsed to last-5-episode `app_reward_mean` 0.234 / VMAF 57.6 where all three
-plain-`scoring` seeds landed in 0.543–0.582 / 79.0–80.5. Neutral in mean, worse in
-variance; `scoring` stays the
-default. `RESULTS.md` §5.
+**Note on 4.4 (attention pool) — measured not significant.** Over 3 training seeds
+(D1) the paired delta is +0.083 ±0.087 *in favour of plain `scoring`*, i.e. n.s. with
+the point estimate against attention. The decisive number is **trainSD 0.151 vs
+0.013** — larger than the margin the system claims over any baseline. It comes from
+`runs/dyn-attn-s3` collapsing (last-5-episode `app_reward_mean` 0.234 / VMAF 57.6,
+where all three plain-`scoring` seeds landed in 0.543–0.582 / 79.0–80.5); in all
+three of that seed's cells `learned` is beaten by `webrtc` and by the `app_only`
+ablation. Neutral in mean, decisively worse in training stability; `scoring` stays
+the default. `RESULTS.md` §5.
 
 **Note on 4.3 (role-conditioned policy) — the next feature, with one prerequisite
 that is *not* what this table used to say.** The old dependency ("depends on 4.1,
@@ -135,9 +153,13 @@ neither gates this. The real prerequisites are:
    "genuinely high latency" from "relaxed role". This is a real (small) refactor of
    the observation contract, not a pure addition — and it changes observation
    semantics, so old checkpoints will not transfer.
-2. **A baseline to beat: the D2 role-transfer matrix.** One policy serving all roles
-   must be measured against the three specialists evaluated off-diagonal. Without
-   that matrix there is no target.
+2. **A baseline to beat: the role-transfer matrix.** D2 has now measured it
+   (`RESULTS.md` §3.1), so the target exists: a single role-conditioned policy must
+   beat 0.6361 / 0.7355 / **0.8276** on interactive / presenter / passive. Note the
+   third number is the *presenter* specialist, not the passive one — the bar in the
+   passive column is already held by an off-diagonal policy, which also means 4.3 has
+   a plausible easy win there. Re-derive these against D2b's matched-budget matrix
+   before treating them as final.
 3. **Per-episode role randomization** during training — reuse the existing
    per-episode `DynamicsRandomization` plumbing in `hierarchical_train.py`.
 
@@ -199,9 +221,12 @@ Any claim that depends on the mock's failure model should be checked on NS-3.
 - **Natural stopping points:** after Phase 1 you have a materially better learner;
   after Phase 3 you have the calibrated, role-aware system that motivated this
   work. Phases 4–6 are upside, not table stakes.
-- **Highest-value work right now is not a feature.** D1 (re-grade over training
-  seeds), D2 (role-transfer matrix) and 1.3 (the P1/P2 ablation) convert already-paid
-  compute into defensible claims; 4.3 is the next feature after that.
+- **Highest-value work right now is not a feature.** D1 and D2 are done (2026-07-26)
+  and between them re-graded four A/Bs, overturned the Phase-2 stability reading and
+  qualified the Phase-3 headline. What is left in that vein — and still ahead of any
+  feature — is **D2b** (matched-budget 3-seed role training: the headline result is
+  the last major claim standing on a single training seed) and **1.3** (the P1/P2
+  ablation). 4.3 is the next feature after those.
 
 ## Effort key
 

@@ -106,3 +106,41 @@ def test_dynamic_plain_is_the_flags_off_control():
         k for k, v in dc.asdict(plain.sac).items() if v != dc.asdict(tuned.sac)[k]
     }
     assert sac_diff == {"critic_layernorm", "prioritized", "updates_per_step"}
+
+
+def test_ood_configs_are_held_out_eval_envs():
+    """`dynamic_ood_{harsh,mild}.yaml` differ from `dynamic.yaml` only in dynamics.
+
+    D6 asks whether DR training generalizes to networks it never saw. That is only
+    a clean question if the held-out envs change the *network* and nothing else
+    (same topology, reward, learner), and if every changed hazard actually falls
+    outside the `dynamics.randomize` ranges the DR arm trained over -- otherwise
+    the env is in-distribution and the experiment answers nothing.
+    """
+    import dataclasses as dc
+
+    from src.train.config import load_config
+
+    tuned = load_config("configs/dynamic.yaml")
+    dr = load_config("configs/dynamic_dr.yaml")
+    assert dr.dynamics is not None and dr.dynamics.randomize is not None
+    ranges = dc.asdict(dr.dynamics.randomize)
+
+    for name in ("harsh", "mild"):
+        ood = load_config(f"configs/dynamic_ood_{name}.yaml")
+        differing = {
+            k for k, v in dc.asdict(ood).items() if v != dc.asdict(tuned)[k]
+        }
+        assert differing == {"dynamics"}, (
+            f"{name}: changes leak outside the dynamics block: {differing}"
+        )
+
+        base_dyn, ood_dyn = dc.asdict(tuned.dynamics), dc.asdict(ood.dynamics)
+        changed = {k for k in base_dyn if base_dyn[k] != ood_dyn[k]}
+        assert changed, f"{name}: identical to dynamic.yaml"
+        for key in changed:
+            lo, hi = ranges[key]  # KeyError => we perturbed a hazard DR never varied
+            assert not (lo <= ood_dyn[key] <= hi), (
+                f"{name}: {key}={ood_dyn[key]} lies inside the DR training range "
+                f"[{lo}, {hi}] -- not held out"
+            )

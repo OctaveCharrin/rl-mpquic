@@ -212,29 +212,41 @@ carries the G.1070-fit result (loss weighted up, delay down — G.1070's loss
 robustness is steep and its delay term weak). Regenerate against real traces with
 `--runs <ab_eval_out>`.
 
-**Measured (2026-07-24) — the fit passes §5B and fails §5C.** Full numbers in
-`docs/RESULTS.md` §2; the verdict:
+**Measured — the fit passes §5B, and §5C cannot be applied on this scenario.** Full
+numbers in `docs/RESULTS.md` §2. The reading changed once the A/B was re-graded over
+all three training seeds (2026-07-26), so both generations are given here:
 
-- Under the **provisional** weights the static-scenario ranking is STABLE — `learned`
-  (0.7188) first in every eval seed, ahead of `single` (0.6906).
-- Under the **calibrated** weights it is **UNSTABLE** — `single` (0.7485) and
-  `learned` (0.7489) are tied to within 0.0004, and `single` outranks `learned` on 2
-  of 3 eval seeds. §5C says a weight set that changes which policy is optimal is
-  rejected regardless of correlation, so **this one is flagged**.
-- The mechanism is visible in the physical metrics: halving `b` (0.5→0.25) and
-  doubling `d` (1→2) makes delay cheap, and the learned policy duly spends +13 ms of
-  latency (59.6 vs 46.2 ms) for the same loss and bitrate. On a 3-path *static*
+- **First reading (checkpoint `-s1` only, 2026-07-24):** provisional STABLE
+  (`learned` 0.7188 > `single` 0.6906), calibrated **UNSTABLE** (`single` 0.7485 vs
+  `learned` 0.7489, a tie, with `single` first on 2 of 3 eval seeds). Verdict:
+  calibrated flagged, provisional accepted.
+- **Corrected reading (3 training checkpoints × 3 eval seeds):** **both** are
+  unstable. Provisional puts `learned` (0.6998) ahead of `single` (0.6906) by 0.0092
+  — against a **trainSD of 0.0169**, and `single` wins all three cells of training
+  seed `default-s3`. Calibrated is worse and now inverted: `single` 0.7485 >
+  `learned` 0.7343, with `learned` failing to top 5 of 9 cells. The earlier
+  "provisional is stable" result was `default-s1` being the best of three draws.
+- The mechanism is unchanged and still visible in the physical metrics: halving `b`
+  (0.5→0.25) and doubling `d` (1→2) makes delay cheap, and the learned policy duly
+  spends +9.6 ms of latency (57.1 vs 47.5 ms) for the same loss. On a 3-path *static*
   topology the delay term was the only thing separating aggregation from a good
   single path, so pricing it down erases the multipath incentive.
+
+**What this means for the gate.** §5C is a test of the *weights*, but on a topology
+where `single` is within learner noise of `learned` it tests the scenario instead —
+and returns "unstable" for any weighting. **Do not run §5C on `default.yaml`.** Run it
+on the dynamic scenario, where `learned`'s margin (§7 below, +10.7…20.4%) is an order
+of magnitude above trainSD and the gate can actually discriminate.
 
 Consequences, all deliberate: `configs/calibrated.yaml` is **kept** as a documented,
 reproducible fit — the instability is a finding about the interaction of these weights
 with an easy scenario, not a bug in the fit. The **provisional** weights remain the
-default and are what every dynamic and role-profile run actually used. Two follow-ups
-remain open: the re-fit against real visited traces (`--runs`, never run — the shipped
-values are from the synthetic corpus), and a §5C re-check *per profile* (the dynamic
-scenario's ranking is stable in all three roles, §7 below, which is the test that
-matters for how the profiles are used).
+default and are what every dynamic and role-profile run actually used; note that this
+is now a status-quo choice rather than one §5C endorsed. Two follow-ups remain open:
+the re-fit against real visited traces (`--runs`, never run — the shipped values are
+from the synthetic corpus), and a §5C re-check *per profile* on the dynamic scenario
+(the ranking is stable in all three roles, §7 below, which is the test that matters
+for how the profiles are used).
 
 ## 7. Role / use-case coefficient profiles
 
@@ -319,13 +331,26 @@ Three things this establishes, and one it does not:
   the §5C gate that the static calibrated weights failed (§6) is passed here.
 - **The scheduler's value is largest where delay is priced hardest** — the `app_only`
   row. That is a mechanism-level result, not an average.
-- **Not established: that these are genuinely *different* policies.** Absolute QoE is
-  not comparable across columns (different rewards), so the ordering above is
-  consistent with the roles simply being easier or harder. The missing experiment is
-  the **role-transfer matrix**: evaluate each role's policy under all three rewards
-  and check the diagonal dominates. It needs no new code —
-  `evaluate.py --profile <Y> --app runs/prof-<X>-s1/app.pth --path
-  runs/prof-<X>-s1/path.pth` — and it is `RESULTS.md` queue item D2.
+- **Partly established: that these are genuinely *different* policies.** Absolute QoE
+  is not comparable across columns (different rewards), so the ordering above is on
+  its own consistent with the roles simply being easier or harder. The
+  **role-transfer matrix** (D2, run 2026-07-26 — `RESULTS.md` §3.1) evaluates each
+  role's policy under all three rewards and asks whether the diagonal dominates. It
+  does for **interactive** (+0.008 over the next best, 3/3 seeds) and **presenter**
+  (+0.013, 3/3), so the specialisation is real. It **fails for passive**: the
+  presenter-trained policy beats the passive-trained one under passive's own reward
+  on 3/3 seeds (−0.020), while delivering 65 ms / 3575 kbps against 93 ms / 3400 kbps
+  — strictly better on both axes.
+
+  The likely cause is a *trainability* problem rather than a profile-mechanism one:
+  `b_latency: 0.1` prices delay so weakly that the gradient barely penalises a lazy
+  scheduler, and training settles in a local optimum that a stricter-role policy
+  beats on passive's own terms. **Practical implication for anyone adding a profile:
+  a weight can be too small to learn against.** If a role needs a near-zero term,
+  consider keeping the weight moderate and widening `latency_norm_ms` instead — the
+  normalizer relaxes the term without flattening its gradient near the operating
+  point. This is untested, but it is the cheap thing to try before concluding the
+  passive profile is misconfigured.
 
 ### Implementation levels
 

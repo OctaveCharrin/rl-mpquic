@@ -65,9 +65,14 @@ side is the "brain"; the C++ NS-3 scenario is a thin "body".
   **Measured status of these knobs** (`docs/RESULTS.md`): DroQ and PER are enabled
   everywhere but have **never been ablated** — `configs/dynamic_plain.yaml` is the
   flags-off control for that experiment, and note `dynamic.yaml` ships `UTD 2`, not
-  the 10–20 the DroQ recipe is about. The attention pool measured **not significant**
-  (and one training seed of three collapsed); domain randomization measured
-  **negative**. All stay in the tree as results, off by default.
+  the 10–20 the DroQ recipe is about. Graded over 3 training seeds, the attention pool
+  measured **not significant** (trainSD 0.151 vs 0.013 — one seed of three collapsed)
+  and domain randomization measured **negative** (−0.027, 9/9 cells). All stay in the
+  tree as results, off by default.
+- **`dynamics.randomize` is training-only.** It is read in `hierarchical_train.py`;
+  `evaluate.py` never resamples, so `dynamic_dr.yaml` and `dynamic.yaml` denote the
+  same *evaluation* env. Grading a DR arm against `--config configs/dynamic_dr.yaml`
+  does not test generalization — that needs separate held-out env configs.
 - `src/train/` — config loader, the dual-cadence training loop, evaluation+baselines.
 - `train.py` / `evaluate.py` — thin CLIs only.
 

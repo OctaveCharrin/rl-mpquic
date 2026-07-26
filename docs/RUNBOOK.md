@@ -1,0 +1,271 @@
+# Experiment runbook — what to run next, in order
+
+Successor to `runs/train_and_compare_cmd.md` (which is the record of the
+2026-07-24…26 batch, all of it now graded in `docs/RESULTS.md`). Everything below
+is the **remaining** queue: D2b → D3 → D6 → D4 → D5, ordered by evidence per hour.
+
+Run from the repo root. Each step is self-contained; you can stop between steps.
+After each step, `docs/RESULTS.md` names the section its result belongs in.
+
+**Scheduling facts (measured on this 16-core, GPU-less box):**
+
+| | cost |
+|---|---|
+| mock training, 100 episodes | ~4–4.5 h per seed; **3 seeds run concurrently** under `OMP_NUM_THREADS=4` |
+| NS-3 training, 100 episodes | **~4 h — same as mock** (5-ep probe: 441 s vs 436 s). But **strictly sequential**, see below |
+| `ab_eval` 3 checkpoints × 3 seeds × 5 episodes (mock) | ~15 min |
+| `ab_eval` on `--backend ns3` | slower and sequential; time it on step 4 before scaling up |
+
+> **NS-3 cannot be parallelized.** `ns3ai_utils.Experiment` and
+> `ns3-ai-msg-interface.h` both default the shared-memory segment to `"My Seg"` and
+> nothing overrides it, so two concurrent `--backend ns3` processes collide (verified:
+> one completes, the other hangs). Never background more than one NS-3 job.
+> `export NS3_DIR=/home/ubuntu/ns-3-dev` before any NS-3 step.
+
+Total: **~22 h of compute**, of which ~13 h is mock training (steps 1–2), ~1 h is
+evaluation (steps 3–4) and ~8 h is NS-3 (step 5).
+
+---
+
+## Step 0 — preflight (2 min)
+
+```bash
+cd /home/ubuntu/rl-mpquic
+uv run pytest -q                      # expect all green
+git status --short                    # commit or stash before a 13 h run
+```
+
+NS-3 only (skip unless you intend to reach steps 4–5):
+
+```bash
+export NS3_DIR=/home/ubuntu/ns-3-dev
+bash scripts/install_ns3_example.sh              # rebuilds if C++ changed
+(cd $NS3_DIR && ./ns3 run "ns3ai_realtime_mpquic --selftest")   # must exit 0
+uv run python scripts/parity_check.py            # mock vs NS-3 loss-regime guard
+```
+
+---
+
+## Step 1 — D2b: matched-budget role training (~13 h, mock)
+
+**Why first.** The headline result (`RESULTS.md` §3) and the whole role-transfer
+matrix (§3.1) rest on **one training seed per role**, and `prof-interactive-s1` was
+trained for 200 episodes against the others' 100. Measured `trainSD` elsewhere ranges
+0.013–0.151, so §3's 10–20% margins are safe but §3.1's ~1% interactive diagonal is
+not. This is the last major claim standing on a single seed.
+
+Three roles, three seeds each, **3-up per role** (9 runs, ~4.5 h per role):
+
+```bash
+for prof in interactive presenter passive; do
+  for s in 1 2 3; do
+    OMP_NUM_THREADS=4 uv run python train.py --config configs/dynamic.yaml \
+        --profile "$prof" --backend mock --episodes 100 --seed "$s" \
+        --out-dir "runs/prof2-$prof-s$s" > "runs/prof2-$prof-s$s.log" 2>&1 &
+  done
+  wait
+done
+```
+
+Then re-grade §3 (per-role baselines, now with `trainSD`):
+
+```bash
+for prof in interactive presenter passive; do
+  uv run python scripts/ab_eval.py --config configs/dynamic.yaml --profile "$prof" \
+      --app  runs/prof2-$prof-s{1,2,3}/app.pth \
+      --path runs/prof2-$prof-s{1,2,3}/path.pth \
+      --seeds 1000 2000 3000 --out "runs/ab-prof2-$prof"
+done
+```
+
+And re-grade §3.1 (the role-transfer matrix, de-confounded). One `ab_eval` per
+*evaluation* role, with the three role-*trained* checkpoints in the training-seed
+slots — the per-cell dirs are the matrix. Run it once per training seed `s`:
+
+```bash
+for s in 1 2 3; do
+  for ev in interactive presenter passive; do
+    uv run python scripts/ab_eval.py --config configs/dynamic.yaml --profile "$ev" \
+        --app  runs/prof2-{interactive,presenter,passive}-s$s/app.pth \
+        --path runs/prof2-{interactive,presenter,passive}-s$s/path.pth \
+        --label-a trainedrole --seeds 1000 2000 3000 \
+        --out "runs/xrole2-s$s-eval-$ev"
+  done
+done
+```
+
+**Read:** `trainSD` in each `ab-prof2-*` table (is the role margin bigger than the
+learner's spread?), and whether the passive column's diagonal loss reproduces across
+training seeds. Matrix cell = `runs/xrole2-s$s-eval-$ev/trainedrole/seed-<eseed>-t<t>/evaluation_results.json`
+→ `summary.learned`, with `t0/t1/t2` = interactive/presenter/passive.
+→ `RESULTS.md` §3, §3.1.
+
+---
+
+## Step 2 — D3: DroQ/PER ablation (~5 h, mock)
+
+**Why.** DroQ (`critic_layernorm` + UTD) and PER are enabled in every dynamic config
+and have **never been ablated**. It is the largest unevidenced claim left in the repo.
+
+```bash
+for s in 1 2 3; do
+  OMP_NUM_THREADS=4 uv run python train.py --config configs/dynamic_plain.yaml \
+      --backend mock --episodes 100 --seed "$s" \
+      --out-dir "runs/dyn-plain-s$s" > "runs/dyn-plain-s$s.log" 2>&1 &
+done
+wait
+
+uv run python scripts/ab_eval.py --config configs/dynamic.yaml \
+    --app    runs/dyn-s{1,2,3}/app.pth       --path   runs/dyn-s{1,2,3}/path.pth \
+    --label-a droq_per \
+    --app-b  runs/dyn-plain-s{1,2,3}/app.pth --path-b runs/dyn-plain-s{1,2,3}/path.pth \
+    --label-b plain --seeds 1000 2000 3000 --out runs/ab-droq-per
+```
+
+**Read:** the paired delta and its win count. `dynamic_plain.yaml` differs from
+`dynamic.yaml` in exactly three `sac:` keys (`critic_layernorm`, `prioritized`,
+`updates_per_step`), guarded by `tests/test_critic_layernorm.py`, so the scenario and
+reward are identical and only the learner changes.
+
+**Caveat worth designing around:** `dynamic.yaml` ships **UTD 2**, not the 10–20 the
+DroQ recipe is actually about, so this ablation tests a weak version of the claim. If
+you have the budget, add a third arm at UTD 10 — it is the arm most likely to show a
+real effect, and it is what `PATCH_TIER1` §Acceptance originally specified:
+
+```bash
+# optional third arm: copy dynamic.yaml, set sac.updates_per_step: 10, keep LN+PER on
+sed 's/^  updates_per_step: 2$/  updates_per_step: 10/' configs/dynamic.yaml \
+    > configs/dynamic_utd10.yaml
+for s in 1 2 3; do
+  OMP_NUM_THREADS=4 uv run python train.py --config configs/dynamic_utd10.yaml \
+      --backend mock --episodes 100 --seed "$s" \
+      --out-dir "runs/dyn-utd10-s$s" > "runs/dyn-utd10-s$s.log" 2>&1 &
+done
+wait   # NOTE: ~5x the updates per step -> budget well beyond 5 h; consider 50 episodes
+```
+
+→ `RESULTS.md` new section; `ROADMAP.md` 1.3; `PATCH_TIER1_SAMPLE_EFFICIENCY.md`
+Verification step 3.
+
+---
+
+## Step 3 — D6: does domain randomization generalize? (~30 min, eval only)
+
+**Why.** `RESULTS.md` §4 measured DR's *cost* on the nominal environment, because
+`dynamics.randomize` is read only by the training loop — `evaluate.py` never
+resamples, so `dynamic_dr.yaml` and `dynamic.yaml` denote the same evaluation env.
+DR's actual purpose, generalization to unseen networks, has never been tested. The two
+held-out configs put every hazard **outside** the ranges the DR arm trained over
+(guarded by `tests/test_critic_layernorm.py::test_ood_configs_are_held_out_eval_envs`).
+
+```bash
+for env in harsh mild; do
+  uv run python scripts/ab_eval.py --config "configs/dynamic_ood_$env.yaml" \
+      --app    runs/dyn-dr-s{1,2,3}/app.pth --path   runs/dyn-dr-s{1,2,3}/path.pth \
+      --label-a DR \
+      --app-b  runs/dyn-s{1,2,3}/app.pth    --path-b runs/dyn-s{1,2,3}/path.pth \
+      --label-b noDR --seeds 1000 2000 3000 --out "runs/ab-dr-ood-$env"
+done
+```
+
+**Read:** on the nominal env DR loses by 0.027 across 9/9 cells. If it *wins* the
+harsh env, the story becomes "DR trades nominal performance for robustness" — a
+genuinely different and more publishable claim than "DR is negative". If it loses
+both, §4's verdict is final and DR is simply not worth its cost here.
+→ `RESULTS.md` §4.
+
+---
+
+## Step 4 — D4: multi-seed NS-3 evaluation (eval only, sequential)
+
+**Why.** §7 (zero-shot mock→NS-3 transfer, the sim-to-sim result) rests on one seed
+and 5 episodes. This makes it citable. **Time this step** — it is also the probe for
+how expensive step 5's evaluation will be.
+
+```bash
+export NS3_DIR=/home/ubuntu/ns-3-dev
+/usr/bin/time -f "WALL=%e" uv run python scripts/ab_eval.py \
+    --config configs/dynamic.yaml --backend ns3 \
+    --app  runs/dyn-s{1,2,3}/app.pth --path runs/dyn-s{1,2,3}/path.pth \
+    --seeds 1000 2000 3000 --out runs/ab-ns3-3seed
+```
+
+**Read:** whether `learned` still ranks first in every cell on the real transport
+stack, and whether `single` still collapses (it is mid-table on mock and worst-of-eight
+on NS-3 — the clearest evidence the mock's failure model is optimistic).
+→ `RESULTS.md` §7.
+
+---
+
+## Step 5 — D5: NS-3-native training (~4 h/seed, **sequential**)
+
+**Why.** All 20 training runs to date are `backend=mock`. "A mock-trained policy
+transfers to NS-3" is established (§7); "the system *learns* on the realistic body" is
+not. Now known to be affordable: NS-3 training costs the same as mock per episode.
+
+Start with **one seed**, confirm it learns, and only then decide on seeds 2–3
+(~8 more hours, sequential):
+
+```bash
+export NS3_DIR=/home/ubuntu/ns-3-dev
+OMP_NUM_THREADS=8 uv run python train.py --config configs/dynamic.yaml \
+    --backend ns3 --episodes 100 --seed 1 \
+    --out-dir runs/ns3-train-s1 2>&1 | tee runs/ns3-train-s1.log
+```
+
+Sanity check before committing more time — the QoE trend over episodes:
+
+```bash
+uv run python -c "
+import json; h=json.load(open('runs/ns3-train-s1/stats.json'))['history']
+for i in range(0,len(h),10): print(i, round(h[i]['app_reward_mean'],3), round(h[i]['loss_mean'],3))
+print('last5', round(sum(e['app_reward_mean'] for e in h[-5:])/5,3))"
+```
+
+A 5-episode probe reached `QoE +0.20 / loss 0.27` while still in the random-action
+warm-up, so a healthy 100-episode run should end well above that. If it plateaus near
+zero, stop — that is itself a result (the NS-3 body may need a different learning rate
+or a longer warm-up than the mock), and worth reporting rather than brute-forcing.
+
+Then seeds 2 and 3, **one at a time**:
+
+```bash
+for s in 2 3; do
+  OMP_NUM_THREADS=8 uv run python train.py --config configs/dynamic.yaml \
+      --backend ns3 --episodes 100 --seed "$s" \
+      --out-dir "runs/ns3-train-s$s" 2>&1 | tee "runs/ns3-train-s$s.log"
+done
+```
+
+Finally, NS-3-trained vs mock-trained, both graded on NS-3 — the question that makes
+the whole two-body design pay off:
+
+```bash
+uv run python scripts/ab_eval.py --config configs/dynamic.yaml --backend ns3 \
+    --app    runs/ns3-train-s{1,2,3}/app.pth --path   runs/ns3-train-s{1,2,3}/path.pth \
+    --label-a ns3trained \
+    --app-b  runs/dyn-s{1,2,3}/app.pth       --path-b runs/dyn-s{1,2,3}/path.pth \
+    --label-b mocktrained --seeds 1000 2000 3000 --out runs/ab-ns3-vs-mock
+```
+
+**Read:** if `mocktrained` holds its own, the mock is a validated cheap surrogate and
+that is a strong methodological result in its own right. If `ns3trained` wins clearly,
+the sim-to-sim gap is real and quantified. Either outcome is publishable; the current
+state — never having trained on NS-3 — is not.
+→ `RESULTS.md` §7 + a new section; `ROADMAP.md` Phase 6.
+
+---
+
+## How to read any `ab_eval` output
+
+- **`trainSD`** — std of the per-training-seed mean QoE. *If it is comparable to the
+  gap you want to claim, the claim rests on which training seed you picked.* This is
+  the column that overturned three of four verdicts in D1.
+- **paired delta + `win` count** — `n_positive/n` cells where arm B beat arm A. A
+  delta inside its own CI prints `(n.s.)`. 9/9 or 0/9 is a real effect; 4/9 is noise.
+- **Ranking stability** — warns per *cell*, naming e.g. `t2/s1000`. A warning that
+  `app_only` or a heuristic beats `learned` in some cells means a training seed
+  collapsed; look at that run's `stats.json` before believing the arm's mean.
+- Artifacts: `ab_summary.csv` (flat table), `ab_summary.json` (`sets`,
+  `paired_delta`, `ranking_stability`, `meta.train_checkpoints`), and per-cell
+  `<arm>/seed-<eseed>[-t<i>]/evaluation_results.json` with full distributions.

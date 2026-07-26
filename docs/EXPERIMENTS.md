@@ -222,10 +222,12 @@ Concretely, the project explores:
   independently ablatable.
 - **Two bodies** (mock + NS-3) with a parity guard, so results transfer.
 
-**Measured, and it did not pay off** (`RESULTS.md` §4–§5): domain randomization (4.1)
-is neutral-to-negative, and the attention pool (4.4) is not significant in mean and
-less stable to train. Both remain in the codebase, off by default — they are results,
-not dead code.
+**Measured over 3 training seeds, and it did not pay off** (`RESULTS.md` §4–§5):
+domain randomization (4.1) costs 0.027 QoE and loses 9/9 evaluation cells on the
+nominal env — though its intended *benefit* on held-out envs has never been tested,
+because `dynamics.randomize` applies during training only (D6). The attention pool
+(4.4) is not significant in mean and has a trainSD of 0.151 against plain `scoring`'s
+0.013. Both remain in the codebase, off by default — they are results, not dead code.
 
 **Implemented but never measured** — the honest gap in the above matrix:
 - **DroQ (`critic_layernorm` + UTD) and PER** are enabled in every dynamic config but

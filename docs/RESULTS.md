@@ -19,54 +19,72 @@ All training was on the **mock** backend with the **log-VMAF** quality curve
 
 | Arm | Training runs | Config | Path arch | Episodes | Graded by |
 |---|---|---|---|---|---|
-| provisional reward | `runs/default-s{1,2,3}` | `default.yaml` (3-path static) | `flat` | 50 | `runs/ab-default` |
-| calibrated reward | `runs/calibrated-s{1,2,3}` | `calibrated.yaml` (3-path static) | `flat` | 50 | `runs/ab-calibrated` |
-| role: interactive | `runs/prof-interactive-s1` | `dynamic.yaml --profile interactive` | `scoring` | **200** | `runs/ab-prof-interactive` |
-| role: presenter | `runs/prof-presenter-s1` | `dynamic.yaml --profile presenter` | `scoring` | 100 | `runs/ab-prof-presenter`, `runs/eval-presenter` |
-| role: passive | `runs/prof-passive-s1` | `dynamic.yaml --profile passive` | `scoring` | 100 | `runs/ab-prof-passive` |
-| headline / noDR | `runs/dyn-s{1,2,3}` | `dynamic.yaml` | `scoring` | 100 | `runs/ab-dr`, `runs/ab-attn`, `runs/eval-ns3` |
-| + domain randomization | `runs/dyn-dr-s{1,2,3}` | `dynamic_dr.yaml` | `scoring` | 100 | `runs/ab-dr` |
-| + attention pool | `runs/dyn-attn-s{1,2,3}` | `dynamic_attn.yaml` | `scoring_attn` | 100 | `runs/ab-attn` |
+| provisional reward | `runs/default-s{1,2,3}` | `default.yaml` (3-path static) | `flat` | 50 | `runs/ab-default-3seed` |
+| calibrated reward | `runs/calibrated-s{1,2,3}` | `calibrated.yaml` (3-path static) | `flat` | 50 | `runs/ab-calibrated-3seed` |
+| role: interactive | `runs/prof-interactive-s1` | `dynamic.yaml --profile interactive` | `scoring` | **200** | `runs/ab-prof-interactive`, `runs/xrole-eval-*` |
+| role: presenter | `runs/prof-presenter-s1` | `dynamic.yaml --profile presenter` | `scoring` | 100 | `runs/ab-prof-presenter`, `runs/eval-presenter`, `runs/xrole-eval-*` |
+| role: passive | `runs/prof-passive-s1` | `dynamic.yaml --profile passive` | `scoring` | 100 | `runs/ab-prof-passive`, `runs/xrole-eval-*` |
+| headline / noDR | `runs/dyn-s{1,2,3}` | `dynamic.yaml` | `scoring` | 100 | `runs/ab-dr-3seed`, `runs/ab-attn-3seed`, `runs/eval-ns3` |
+| + domain randomization | `runs/dyn-dr-s{1,2,3}` | `dynamic_dr.yaml` | `scoring` | 100 | `runs/ab-dr-3seed` |
+| + attention pool | `runs/dyn-attn-s{1,2,3}` | `dynamic_attn.yaml` | `scoring_attn` | 100 | `runs/ab-attn-3seed` |
 | PopArt (parked) | `runs/popart-smoke-s{1,2}` | `dynamic_popart.yaml` | `scoring` | 10 | — (not graded) |
 
 Every A/B used evaluation seeds `1000 2000 3000` × 5 episodes.
 
-> **Read §8 before quoting any of this.** Each A/B evaluated the **`-s1` checkpoint
-> only**; the reported ±95% intervals are over *evaluation* seeds and therefore
-> measure environment noise, not learner reliability. Wall-clock: a 100-episode mock
-> training run takes 4–4.5 h on this 16-core, GPU-less box.
+> **Two grading generations.** The original `runs/ab-*` dirs (2026-07-26 morning)
+> evaluated the **`-s1` checkpoint only**, so their ±95% intervals measure
+> *environment* noise alone. The `runs/ab-*-3seed` and `runs/xrole-eval-*` dirs
+> (2026-07-26 afternoon, experiment D1/D2) re-grade the same checkpoints through the
+> multi-training-seed harness and are what §2, §3.1, §4 and §5 now quote; they add a
+> `trainSD` column (learner run-to-run spread) and a **paired** per-cell delta. Where
+> the two generations disagree, the 3-seed one is right and the difference is called
+> out in place. Wall-clock: a 100-episode mock training run takes 4–4.5 h on this
+> 16-core, GPU-less box; a 3-checkpoint × 3-seed A/B is ~15 min.
 
 ---
 
 ## 2. Reward calibration: provisional vs G.1070 (static 3-path, `flat`)
 
-Source: `runs/ab-default/ab_summary.csv`, `runs/ab-calibrated/ab_summary.csv`. Each
-policy set is evaluated **under its own reward**, so QoE columns are not comparable
-across the two tables — the physical metrics are.
+Source: `runs/ab-default-3seed/ab_summary.json`, `runs/ab-calibrated-3seed/ab_summary.json`
+(3 training checkpoints × 3 eval seeds = 9 cells per arm). Each policy set is
+evaluated **under its own reward**, so QoE columns are not comparable across the two
+tables — the physical metrics are.
 
 | Policy | QoE (prov.) | QoE (calib.) | lat prov. | lat calib. | loss | kbps |
 |---|---|---|---|---|---|---|
-| `learned` | **0.7188** ±0.0006 | **0.7489** ±0.0010 | 46.2 ms | 59.6 ms | 0.021 | 3919 / 3937 |
-| `single` | 0.6906 ±0.0017 | 0.7485 ±0.0017 | 29.6 ms | 29.6 ms | 0.003 | 3256 |
+| `learned` | **0.6998** ±0.0096 (trainSD 0.0169) | 0.7343 ±0.0183 (trainSD **0.0323**) | 47.5 ms | 57.1 ms | 0.021 | 3711 / 3653 |
+| `single` | 0.6906 ±0.0008 | **0.7485** ±0.0009 | 29.6 ms | 29.6 ms | 0.003 | 3256 |
 | `webrtc` | 0.6852 | 0.7138 | 30.5 ms | 30.5 ms | 0.021 | 2887 |
-| `path_only_gcc` | 0.6385 | 0.6684 | 44.1 ms | 53.0 ms | 0.021 | 2875 |
-| `app_only` | −0.7929 | −0.9205 | 1231 ms | 854 ms | 0.73 / 0.66 | 3077 / 2881 |
+| `path_only_gcc` | 0.6309 | 0.6673 | 45.6 ms | 53.6 ms | 0.021 | 2875 |
+| `app_only` | −0.3958 ±0.2400 | −0.5744 ±0.2853 | 696 ms | 663 ms | 0.52 / 0.51 | 2866 / 2812 |
 
-**Verdict: the calibrated weights fail their own acceptance test.** `REWARD_TUNING`
-§5C rejects a weight set that destabilises which policy is optimal. Under the
-provisional reward the ranking is STABLE (`learned` first in every seed); under the
-calibrated reward it is **UNSTABLE** — `single` outranks `learned` on eval seeds 2000
-and 3000 (`runs/ab-calibrated/ab_summary.json:ranking_stability`), and the two means
-differ by 0.0004, i.e. a tie. Halving the delay weight (`b` 0.5→0.25) and doubling
-the loss weight (`d` 1→2) prices delay so cheaply that a low-latency single-path
-policy becomes as good as aggregating — visible directly in the learned policy's
-+13 ms latency for the same loss and bitrate.
+**Verdict: on this scenario, *neither* weight set passes `REWARD_TUNING` §5C.** The
+gate rejects a weight set that destabilises which policy is optimal. Across all nine
+cells:
 
-This is a finding about the **scenario**, not only the weights: on a 3-path static
-topology there is little for a scheduler to do, so the reward's delay term was the
-only thing separating `learned` from `single`. The calibrated weights are retained
-in `configs/calibrated.yaml` as a documented fit; the **provisional** weights remain
-what every dynamic and profile run below actually used.
+- **provisional** — **UNSTABLE**: `learned` is first in 6/9 cells but `single` wins
+  all three cells of training seed `default-s3` (`t2/s{1000,2000,3000}`). Mean margin
+  over `single` is +0.0092 against a **trainSD of 0.0169** — the learner's run-to-run
+  spread is nearly twice the effect.
+- **calibrated** — **UNSTABLE and now inverted**: `single` outranks `learned` on the
+  mean (0.7485 vs 0.7343), and `learned` fails to top 5/9 cells (`t0/s{2000,3000}`,
+  all of `t2`). trainSD 0.0323.
+
+**This corrects the single-seed reading.** `runs/ab-default` (checkpoint `-s1` only)
+reported provisional as STABLE with `learned` 0.7188 > `single` 0.6906; that was
+`default-s1` being the best of three draws. The *direction* of the calibration finding
+survives — halving the delay weight (`b` 0.5→0.25) and doubling the loss weight
+(`d` 1→2) prices delay cheaply enough that a low-latency single-path policy wins,
+visible in the learned policy's +9.6 ms latency at identical loss — but the
+provisional weights do not clear the bar either.
+
+The real finding is about the **scenario**: on a 3-path static topology there is
+almost nothing for a scheduler to do, so `single` is within noise of `learned` under
+any weighting, and the static A/B cannot discriminate reward models. §5C should be
+re-run on the *dynamic* scenario, where the margin (§3) is an order of magnitude
+larger than trainSD, before any weight set is accepted or rejected. Until then the
+calibrated weights stay in `configs/calibrated.yaml` as a documented fit and the
+**provisional** weights remain what every dynamic and profile run below actually used.
 
 The optional re-fit against real visited traces (`calibrate_reward.py --runs`) was
 not run — `configs/calibrated.yaml` carries the synthetic-corpus fit.
@@ -115,21 +133,79 @@ Caveat: `prof-interactive-s1` trained for 200 episodes vs 100 for the other two
 (`runs/prof-*/stats.json`), so cross-role comparisons of *convergence* are not clean.
 Within-column baseline comparisons are unaffected.
 
+### 3.1 Role-transfer matrix — **2 of 3 diagonals hold**
+
+Source: `runs/xrole-eval-{interactive,presenter,passive}/trainedrole/seed-*-t*/evaluation_results.json`
+(experiment D2). Each of the three role-trained policies is evaluated under each of
+the three roles — `--profile` sets the evaluation reward *and* `deadline_ms`
+independently of what the checkpoint was trained for. Read **down a column** (fixed
+evaluation role): if profiles produce genuinely role-specific policies, the diagonal
+entry should win its column. 3 eval seeds per cell; the diagonal-vs-off-diagonal
+deltas below are paired per seed.
+
+`learned` QoE, rows = **trained** role, columns = **evaluation** role:
+
+| trained ↓ / eval → | interactive | presenter | passive |
+|---|---|---|---|
+| interactive | **0.6361** ±0.0030 | 0.6855 ±0.0040 | 0.7672 ±0.0028 |
+| presenter | 0.6280 ±0.0026 | **0.7355** ±0.0027 | **0.8276** ±0.0024 |
+| passive | 0.6131 ±0.0277 | 0.7228 ±0.0022 | 0.8080 ±0.0020 |
+
+| Column | Diagonal vs best off-diagonal | Verdict |
+|---|---|---|
+| interactive | +0.0081 ±0.0042 vs presenter (3/3 seeds) | **diagonal wins**, but by ~1.3% |
+| presenter | +0.0127 ±0.0010 vs passive (3/3); +0.0500 vs interactive (3/3) | **diagonal wins** |
+| passive | **−0.0196 ±0.0005** vs presenter (0/3 seeds) | **diagonal LOSES** |
+
+**What this supports.** Training under a role does produce a policy specialised to
+that role in two of three cases, and the specialisation is not merely reward
+relabelling: the presenter policy beats both others under the presenter reward, and
+loses to the interactive policy under the interactive reward. Rankings are stable in
+every column.
+
+**What it does not.** The **passive policy is dominated by the presenter policy under
+passive's own reward**, on every seed. The mechanism is visible in the physical
+metrics: under passive evaluation the presenter-trained policy runs 65 ms / 3575 kbps
+while the passive-trained one runs 93 ms / 3400 kbps — it is *slower and lower
+quality*. The passive reward prices delay weakly (`b_latency: 0.1`), which apparently
+removed enough gradient pressure for training to settle in a lazier local optimum
+that a stricter-role policy simply beats on passive's own terms. A relaxed role is
+not the same as an easy one to learn.
+
+Two confounds keep this from being conclusive: `prof-interactive-s1` had **twice** the
+training budget of the other two (§3), which inflates its whole row; and every cell is
+a **single training seed**, so the +0.008 interactive margin sits inside the trainSD
+range measured elsewhere (0.013–0.032, §2/§5). Retraining all three roles at a matched
+budget over 3 seeds is what would settle it (D2b, §9).
+
 ---
 
 ## 4. Domain randomization (roadmap 4.1) — **negative**
 
-Source: `runs/ab-dr/ab_summary.csv`. Both arms evaluated on the **randomized** env
-(`dynamic_dr.yaml`), which is the condition DR is supposed to win.
+Source: `runs/ab-dr-3seed/ab_summary.json` (3 training checkpoints × 3 eval seeds per
+arm, paired).
 
-| Policy | DR-trained | noDR-trained |
-|---|---|---|
-| `learned` | 0.6179 ±0.0025 | **0.6276** ±0.0068 |
-| `webrtc` | 0.5472 | 0.5472 |
-| `path_only_gcc` | 0.5450 | 0.5420 |
-| `app_only` | 0.2960 ±0.1416 | 0.0539 ±0.0426 |
+| Policy | DR-trained | noDR-trained | paired delta (noDR − DR) |
+|---|---|---|---|
+| `learned` | 0.5902 ±0.0136 (trainSD 0.0239) | **0.6168** ±0.0080 (trainSD 0.0128) | **+0.0266 ±0.0102, 9/9 cells** |
+| `webrtc` | 0.5472 | 0.5472 | +0.0000 |
+| `path_only_gcc` | 0.5406 | 0.5369 | −0.0037 ±0.0050 (n.s.) |
+| `app_only` | 0.2987 | 0.1546 | −0.1440 ±0.0758, 1/9 |
 
-DR is **worse** on its home turf: delta −0.0097 against a combined CI of 0.0073.
+**DR costs 0.027 QoE and loses in all nine cells** — the effect is now larger than
+both CIs and both trainSDs, so this is a real negative result rather than the
+single-seed −0.0097 the old `runs/ab-dr` reported.
+
+> **Framing correction.** `runs/ab-dr` and the text that accompanied it said both arms
+> were evaluated "on the randomized env". They were not. `dynamics.randomize` is
+> consumed only in `src/train/hierarchical_train.py:156`, i.e. during **training**;
+> `evaluate.py` never resamples, so `dynamic_dr.yaml` and `dynamic.yaml` describe the
+> *same* evaluation environment. (Confirmed by the two 3-seed jobs returning
+> byte-identical numbers for every fixed baseline.) The measured claim is therefore
+> **"DR-trained policies are worse on the nominal env"** — the cost side of DR — not
+> "worse on their home turf". Testing the benefit side needs *held-out* env configs
+> (§9, D6), which is the test DR is actually for.
+
 The training curves agree (`runs/dyn{,-dr}-s*/stats.json`, mean of the last 5
 episodes) — DR is behind on every seed, on all three of reward, loss and quality:
 
@@ -142,37 +218,46 @@ episodes) — DR is behind on every seed, on all three of reward, loss and quali
 Interpretation: randomizing the hazard rates each episode widens the training
 distribution without adding information the policy can act on — the observation
 carries no signal about *which* draw is in force, so the extra variance costs
-sample efficiency and buys no adaptation. The one place DR clearly helps is
-`app_only` (0.296 vs 0.054), i.e. it makes the *even-split fallback* more robust —
-consistent with DR flattening the policy rather than sharpening it.
-
-Both arms are single-training-seed; see §8.
+sample efficiency and buys no adaptation on the environment it is then measured on.
+The one place DR clearly helps is `app_only` (0.299 vs 0.155), i.e. it makes the
+*even-split fallback* more robust — consistent with DR flattening the policy rather
+than sharpening it, which is exactly the trade you would expect it to make.
 
 ---
 
 ## 5. Attention-pool scoring critic (roadmap 4.4) — **not significant**
 
-Source: `runs/ab-attn/ab_summary.csv`. Both arms under `dynamic.yaml`; the
-`corr_groups: [[4,5]]` shared bottleneck is the structure the attention pool targets.
+Source: `runs/ab-attn-3seed/ab_summary.json` (3 training checkpoints × 3 eval seeds
+per arm, paired). Both arms under `dynamic.yaml`; the `corr_groups: [[4,5]]` shared
+bottleneck is the structure the attention pool targets.
 
-| Policy | `scoring_attn` | `scoring` (masked mean) |
-|---|---|---|
-| `learned` | 0.6346 ±0.0116 | 0.6276 ±0.0068 |
-| `path_only_gcc` | 0.5400 | 0.5420 |
-| `app_only` | 0.1835 ±0.1146 | 0.0539 ±0.0426 |
+| Policy | `scoring_attn` | `scoring` (masked mean) | paired delta (mean − attn) |
+|---|---|---|---|
+| `learned` | 0.5340 ±0.0862 (trainSD **0.1511**) | **0.6168** ±0.0080 (trainSD 0.0128) | +0.0828 ±0.0873, 4/9 (n.s.) |
+| `webrtc` | 0.5472 | 0.5472 | +0.0000 |
+| `path_only_gcc` | 0.4539 | 0.5369 | +0.0828 ±0.0910 (n.s.) |
+| `app_only` | 0.1969 | 0.1546 | −0.0423 ±0.1096 (n.s.) |
 
-Delta +0.0070 against a combined CI of 0.0134 → **n.s.**
+**Not significant, and the point estimate now runs against attention** (−0.083 rather
+than the +0.007 the single-seed `runs/ab-attn` reported). The reason is the number
+that matters most in this table: the attention arm's **trainSD is 0.1511, twelve times
+the plain arm's 0.0128, and larger than the entire margin the system claims over any
+baseline.**
 
-**And the attention arm is less stable to train.** `runs/dyn-attn-s3` collapsed:
-last-5-episode `app_reward_mean` 0.234, VMAF 57.6 and loss 0.104, versus
-0.565 / 80.7 / 0.050 (s1) and 0.522 / 79.0 / 0.067 (s2) — while the plain `scoring`
-arm's three seeds all landed in 0.543–0.582 reward and 79.0–80.5 VMAF. The A/B above
-never saw this, because it graded `-s1` only. Re-running
-the same comparison through the fixed harness (3 checkpoints per arm) immediately
-flags it: `WARNING: ablation 'app_only' beats 'learned' for cells ['t2/s1000']`.
+That spread is `runs/dyn-attn-s3` collapsing: last-5-episode `app_reward_mean` 0.234,
+VMAF 57.6, loss 0.104, versus 0.565 / 80.7 / 0.050 (s1) and 0.522 / 79.0 / 0.067 (s2),
+while the plain `scoring` arm's three seeds all landed in 0.543–0.582 reward and
+79.0–80.5 VMAF. In the graded A/B that seed is catastrophic: across all three of its
+cells `learned` is beaten by `webrtc`, and by the `app_only` ablation
+(`ab_summary.json:ranking_stability` → `WARNING: 'learned' not top for cells
+['t2/s1000','t2/s2000','t2/s3000']`). The original A/B could not see any of this
+because it graded `-s1`, the healthy seed.
 
-Verdict: on this scenario the Set-Transformer pool is **neutral in mean and worse in
-variance**. Not recommended as a default; `scoring` stays the headline arch.
+Verdict: on this scenario the Set-Transformer pool is **at best neutral in mean and
+decisively worse in training stability**. Not recommended as a default; `scoring`
+stays the headline arch. Whether the collapse is a fixable optimisation issue (it is
+one seed of three) or intrinsic is untested, and not worth testing before the items
+in §9.
 
 ---
 
@@ -222,13 +307,15 @@ Two differences from the mock worth stating plainly:
 
 | Claim | Status |
 |---|---|
-| Hierarchical control beats every heuristic + both ablations on the dynamic scenario, in all three roles | **Supported** — 3 profiles × 3 eval seeds, ranking stable, margins 10.7–20.4% (§3) |
-| Role profiles produce role-appropriate behaviour (latency/bitrate ordering) | **Supported** as a within-role result (§3); the *cross*-role claim needs D2 |
+| Hierarchical control beats every heuristic + both ablations on the dynamic scenario, in all three roles | **Supported** — 3 profiles × 3 eval seeds, ranking stable, margins 10.7–20.4% (§3). Each role is one training seed → D2b |
 | The scheduler matters more the stricter the delay budget | **Supported** (§3, `app_only` at 39/55/81%) |
+| Role profiles produce role-appropriate *behaviour* (latency/bitrate ordering) | **Supported** (§3) |
+| Role profiles produce role-*specific policies* (a role's own policy is the best one for it) | **Partly refuted** — 2 of 3 diagonals hold; the passive policy loses to the presenter policy under passive's own reward on 3/3 seeds (§3.1) |
+| Domain randomization does not help here | **Supported** as a *nominal-env cost*: −0.027, 9/9 cells (§4). DR's actual benefit (held-out envs) is **untested** → D6 |
+| The attention pool does not help here | **Supported** — n.s. in mean, trainSD 0.151 vs 0.013 (§5) |
 | A mock-trained policy transfers to NS-3 and still ranks first | **Single-seed** (§7) → D4 |
-| Domain randomization does not help here | **Single-training-seed** (§4) → D1 |
-| The attention pool does not help here | **Single-training-seed** for the mean, **3-seed** for the instability (§5) → D1 |
-| The G.1070-calibrated weights destabilise the static ranking | **Supported** (§2) |
+| The static 3-path scenario can discriminate between reward models | **Refuted** — `single` is within trainSD of `learned` under *both* weight sets, and beats it under calibrated (§2) |
+| The G.1070-calibrated weights destabilise the ranking | **Not separable** on this scenario — provisional destabilises too (§2). Needs re-running on the dynamic scenario |
 | DroQ (critic LayerNorm + UTD) improves sample efficiency | **Unevidenced** — never ablated → D3 |
 | PER improves learning on rare churn/regime events | **Unevidenced** — never ablated → D3 |
 | PopArt helps or hurts | **Unevidenced** — never cleanly run (§6) |
@@ -236,12 +323,12 @@ Two differences from the mock worth stating plainly:
 
 **Cross-cutting caveats.**
 
-1. **Single training seed per A/B.** Three training seeds exist for every arm; only
-   `-s1` was ever evaluated, so the ±95% intervals above measure *environment* noise.
-   `dyn-attn-s3` shows the learner's own run-to-run spread can exceed the effects
-   being claimed. `scripts/ab_eval.py` now takes one checkpoint per training seed
-   and reports `trainSD` alongside the CI — the numbers in §4 and §5 should be
-   regenerated through it (D1).
+1. **Training-seed coverage is uneven.** §2, §4 and §5 are now graded over all three
+   training seeds (D1) and report `trainSD`. **§3 and §3.1 are not** — only
+   `prof-*-s1` exists for each role, and one of those (`interactive`) had double the
+   training budget. Given that trainSD ran 0.013–0.151 in the arms where it *was*
+   measured, the ~10–20% role margins in §3 are comfortably outside it but the ~1%
+   diagonal margin in §3.1 is not. This is the single biggest remaining gap (D2b).
 2. **UTD is 2, not 10.** `configs/dynamic.yaml` ships `updates_per_step: 2` (reduced
    in commit `9658894` for shorter runs). Every result here was produced at UTD 2, so
    the DroQ recipe is barely exercised even where it is enabled.
@@ -258,21 +345,60 @@ Two differences from the mock worth stating plainly:
 
 ## 9. Experiment queue
 
-Ordered by evidence gained per hour. D1/D2/D4 are evaluation-only and reuse
-checkpoints already on disk.
+Ordered by evidence gained per hour. **D1 and D2 are done** (2026-07-26); their
+results are folded into §2–§5 above and their commands kept below for reproduction.
+The queue was re-prioritised by what they showed.
 
-| # | Experiment | Cost | Buys |
-|---|---|---|---|
-| **D1** | Re-run the four A/Bs over the **3 existing training seeds** per arm | ~4 h, eval only | Turns §4 and §5 from single-seed anecdote into claims. Needs no training. |
-| **D2** | **Role-transfer matrix**: train-on-role-X × evaluate-under-role-Y, 3×3 | ~1 h, eval only | On-diagonal dominance is the strongest available evidence that profiles yield *role-specific* policies rather than merely easier/harder rewards. Cheapest real gain. |
-| **D3** | **DroQ/PER ablation**: `configs/dynamic_plain.yaml` × 3 seeds, A/B vs `dyn-s*` | ~13 h train | Removes the repo's biggest unevidenced claim. Consider a UTD-10 arm too, since UTD 2 barely exercises the mechanism (§8.2). |
-| **D4** | NS-3 evaluation over 3 seeds with `--ablation` | eval only | Makes §7 citable. |
-| **D5** | **NS-3-native training** | ≥ 4 h/run, unmeasured | Answers whether the policy *learns* on the realistic body. Start with one seed at reduced episodes to measure wall-clock first. |
+> **`docs/RUNBOOK.md` is the executable form of this section** — the outstanding
+> items (D2b → D3 → D6 → D4 → D5) as ordered, copy-pasteable commands with measured
+> wall-clock and the per-backend concurrency rules. This section says why each
+> experiment matters; the runbook says how to run it.
+
+| # | Experiment | Status | Cost | Buys |
+|---|---|---|---|---|
+| **D1** | Re-grade the four A/Bs over the 3 existing training seeds per arm | **done** → §2, §4, §5 | ~15 min, eval only | Done what it promised: §4 and §5 are now claims, and it overturned §2's stability reading. |
+| **D2** | Role-transfer matrix, 3×3 | **done** → §3.1 | ~10 min, eval only | 2 of 3 diagonals hold; the passive one does not. Cheap and decisive. |
+| **D2b** | **Retrain all three roles at a matched 100-episode budget × 3 seeds** | **next** | ~9 h train (3-up, `OMP_NUM_THREADS=4`) | The headline result (§3) and the whole of §3.1 rest on one training seed per role, one of which had double the budget. This puts a `trainSD` on the thesis's main claim and de-confounds the matrix. Highest value on the board. |
+| **D3** | **DroQ/PER ablation**: `configs/dynamic_plain.yaml` × 3 seeds, A/B vs `dyn-s*` | open | ~13 h train (~5 h 3-up) | Removes the repo's biggest unevidenced claim. Consider a UTD-10 arm too, since UTD 2 barely exercises the mechanism (§8.2). |
+| **D4** | NS-3 evaluation over 3 seeds with `--ablation` | open | eval only | Makes §7 citable. |
+| **D5** | **NS-3-native training** | open | **~4 h/run, same as mock** (measured, see below) | Answers whether the policy *learns* on the realistic body. Much cheaper than assumed — but NS-3 runs cannot be parallelized. |
+| **D6** | **DR on held-out envs** — grade `dyn-dr-s*` vs `dyn-s*` on `configs/dynamic_ood_{harsh,mild}.yaml` | open | ~30 min, eval only | §4 measured DR's cost, not its benefit: `randomize` never applies at evaluation time, so DR has only ever been graded on its nominal env. This is the test the feature is actually for, and it is the difference between "DR is negative" and "DR is a bad trade *here*". Configs exist and are guarded by a test. |
+
+**NS-3 wall-clock, measured 2026-07-26** (the D5 unknown, now closed). A 5-episode
+`dynamic.yaml` training run: **NS-3 441 s vs mock 436 s** — ~1 s/episode of overhead,
+about 1%. The simulator is not the bottleneck; the SAC updates are, and they cost the
+same on either body. So **NS-3-native training costs what mock training costs**
+(~4 h for 100 episodes, the per-episode cost rising with replay-buffer size).
+
+**But NS-3 runs cannot run concurrently.** Both `ns3ai_utils.Experiment` and
+`ns3-ai-msg-interface.h` default the shared-memory segment to `"My Seg"`, and nothing
+in this repo overrides it. Verified empirically: two simultaneous `--backend ns3`
+trainings → one completes, the other hangs until killed. A 3-seed NS-3 arm is
+therefore **~12 h sequential**, where the same mock arm is ~4 h run 3-up. (Lifting
+this means threading a `segName` through `Ns3DataPlane` *and* adding a matching C++
+CLI arg — new code on both sides of the bridge, not currently written.)
 
 ### Commands
 
-**D1** — the same four comparisons as before, now with all three training seeds per
-arm. `trainSD` and the paired delta are what to read:
+**D2b** — matched-budget, 3-seed role training (the missing seeds; `-s1` for
+presenter/passive already exists at 100 episodes and can be reused, but
+`prof-interactive-s1` is a 200-episode run and should be retrained at 100 for a clean
+comparison):
+
+```bash
+for prof in interactive presenter passive; do
+  for s in 1 2 3; do
+    OMP_NUM_THREADS=4 uv run python train.py --config configs/dynamic.yaml \
+        --profile $prof --backend mock --episodes 100 --seed $s \
+        --out-dir runs/prof2-$prof-s$s &
+  done
+  wait   # 3-up per role; ~4.5 h per role, ~13 h total
+done
+# then re-run §3 and §3.1 against runs/prof2-* (same commands as D2 below)
+```
+
+**D1** — the four comparisons over all three training seeds per arm. `trainSD` and
+the paired delta are what to read:
 
 ```bash
 # 4.4 attention pool vs masked mean
@@ -282,7 +408,8 @@ uv run python scripts/ab_eval.py --config configs/dynamic.yaml \
     --app-b  runs/dyn-s{1,2,3}/app.pth       --path-b runs/dyn-s{1,2,3}/path.pth \
     --label-b mean --seeds 1000 2000 3000 --out runs/ab-attn-3seed
 
-# 4.1 domain randomization, on the randomized env
+# 4.1 domain randomization. NOTE: `randomize` is training-only, so despite the
+# --config below both arms are graded on the *nominal* env -- see the §4 correction.
 uv run python scripts/ab_eval.py --config configs/dynamic_dr.yaml \
     --app    runs/dyn-dr-s{1,2,3}/app.pth --path   runs/dyn-dr-s{1,2,3}/path.pth \
     --label-a DR \
@@ -293,24 +420,29 @@ uv run python scripts/ab_eval.py --config configs/dynamic_dr.yaml \
 The two reward arms (§2) only ever had `-s1` graded as well; `runs/{default,calibrated}-s{1,2,3}`
 all exist, so the same treatment applies with `--config configs/{default,calibrated}.yaml`.
 
-**D2** — the role-transfer matrix. No new code: `--profile` sets the *evaluation*
-reward and deadline, independently of which role the checkpoint was trained for.
+**D2** — the role-transfer matrix. No new code, and no need for 27 separate
+`evaluate.py` runs: pass the three role-*trained* checkpoints to `ab_eval.py` in the
+slots meant for training seeds, once per *evaluation* role. Baselines are then
+computed once per column instead of three times, and the per-cell dirs
+(`t0`/`t1`/`t2` = interactive/presenter/passive) *are* the matrix.
 
 ```bash
-for train in interactive presenter passive; do
-  for eval in interactive presenter passive; do
-    uv run python evaluate.py --config configs/dynamic.yaml --profile $eval \
-        --app runs/prof-$train-s1/app.pth --path runs/prof-$train-s1/path.pth \
-        --ablation --out runs/xrole-$train-on-$eval
-  done
+for ev in interactive presenter passive; do
+  uv run python scripts/ab_eval.py --config configs/dynamic.yaml --profile "$ev" \
+      --app  runs/prof-{interactive,presenter,passive}-s1/app.pth \
+      --path runs/prof-{interactive,presenter,passive}-s1/path.pth \
+      --label-a trainedrole --seeds 1000 2000 3000 --out "runs/xrole-eval-$ev"
 done
+# matrix cell (trained=t, eval=ev, seed=s):
+#   runs/xrole-eval-$ev/trainedrole/seed-$s-t$t/evaluation_results.json → summary.learned
 ```
 
 Read each **column** (fixed evaluation role): the diagonal entry should beat the two
 off-diagonal ones. If it does not, the three policies are interchangeable and the
-profile mechanism is only relabelling the reward. Note `prof-interactive-s1` had twice
-the training budget of the other two (§3), which biases its row upward — worth
-re-training all three at 100 episodes if the matrix is close.
+profile mechanism is only relabelling the reward. Note the `trainSD` printed by these
+runs is the spread *across roles*, not across training seeds — it is meaningful here
+(a small one means the three policies are interchangeable) but it is not the §8.1
+reliability number.
 
 **D3** — see the header of `configs/dynamic_plain.yaml` for the train + A/B commands.
 

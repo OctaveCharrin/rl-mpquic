@@ -1,0 +1,109 @@
+# HELD-OUT evaluation environment (milder). The other side of experiment D6 --
+# see the header of configs/dynamic_ood_harsh.yaml for the full rationale.
+#
+# All hazard rates/intensities sit BEYOND the near edge of the dynamic_dr.yaml
+# randomize ranges: a calmer network than either arm trained on. Included because
+# DR's measured effect is to flatten the policy (RESULTS.md §4), and a flattened
+# policy should give up the most where conditions are benign and a sharp policy
+# can exploit them -- the mild arm is where that cost, if real, shows up.
+#
+# Deltas vs dynamic.yaml (all in the `dynamics:` block, nothing else changes):
+#   churn_down_rate 0.08 -> 0.03   (DR trained over [0.05, 0.15])
+#   regime_rate     0.20 -> 0.06   (DR: [0.10, 0.35])
+#   regime_lo       0.55 -> 0.75   (DR: [0.45, 0.65]; higher = shallower troughs)
+#   burst_rate      0.10 -> 0.02   (DR: [0.05, 0.20])
+#   burst_intensity 0.45 -> 0.70   (DR: [0.30, 0.55]; higher = shallower collapse)
+#   corr_intensity  0.50 -> 0.75   (DR: [0.35, 0.60]; higher = shallower collapse)
+#
+#   uv run python scripts/ab_eval.py --config configs/dynamic_ood_mild.yaml \
+#       --app    runs/dyn-dr-s{1,2,3}/app.pth --path   runs/dyn-dr-s{1,2,3}/path.pth \
+#       --label-a DR \
+#       --app-b  runs/dyn-s{1,2,3}/app.pth    --path-b runs/dyn-s{1,2,3}/path.pth \
+#       --label-b noDR --seeds 1000 2000 3000 --out runs/ab-dr-ood-mild
+topology:
+  paths:
+    - {rate: "3Mbps",   delay: "10ms", cross_frac: 0.40}   # clean, low RTT
+    - {rate: "2.5Mbps", delay: "15ms", cross_frac: 0.45}   # clean
+    - {rate: "2.5Mbps", delay: "40ms", cross_frac: 0.30}   # latency trap
+    - {rate: "2Mbps",   delay: "20ms", cross_frac: 0.55}   # congested
+    - {rate: "3Mbps",   delay: "25ms", cross_frac: 0.50}   # shared-bottleneck A
+    - {rate: "2.5Mbps", delay: "30ms", cross_frac: 0.50}   # shared-bottleneck B
+
+video:
+  fps: 30
+  min_bitrate_kbps: 300
+  max_bitrate_kbps: 6000
+  init_bitrate_kbps: 1500
+  frame_size_jitter: 0.25
+  keyframe_interval: 30
+
+episode:
+  seconds: 30
+  app_period_s: 1.0
+  warmup_s: 1.0
+
+reward:
+  a_quality: 1.0
+  b_latency: 0.5
+  c_jitter: 0.5
+  d_loss: 1.0
+  latency_norm_ms: 200.0
+  jitter_norm_ms: 50.0
+  # Utilization reward — restores the rate-control gradient under the (bitrate-
+  # flat) learned VMAF scorer. Harmless under the default log curve.
+  e_util: 0.25
+  util_norm_kbps: 3300.0
+
+# ---------------------------------------------------------------------------
+# Non-stationary dynamics (mock only). All four mechanisms on. Rates are
+# per-second hazards converted per-frame via 1 - exp(-rate*dt).
+# ---------------------------------------------------------------------------
+dynamics:
+  enabled: true
+  # Paths appear/disappear -> active count varies; bytes on a dead path are lost.
+  churn: true
+  churn_up_rate: 0.30        # a down path tends to recover within ~3 s
+  churn_down_rate: 0.03      # an up path drops every ~12 s
+  min_active: 3              # never fewer than 3 usable paths (of 6)
+  # Abrupt best-path swaps: capacity multiplier resampled at change-points.
+  regime: true
+  regime_rate: 0.06          # ~one change-point per path per 5 s
+  regime_lo: 0.75            # kept survivable: the mechanisms compound
+  regime_hi: 1.25
+  # Transient per-path congestion collapses.
+  burst: true
+  burst_rate: 0.02
+  burst_intensity: 0.70      # capacity drops to 45% while bursting
+  burst_duration_s: 0.5
+  # Shared-bottleneck group: paths 4 and 5 degrade together.
+  corr_groups: [[4, 5]]
+  corr_rate: 0.05
+  corr_intensity: 0.75
+  corr_duration_s: 1.2
+
+sac:
+  hidden_dim: 256
+  gamma: 0.99
+  tau: 0.005
+  lr: 0.0003
+  batch_size: 256
+  buffer_size: 200000
+  start_steps: 1000
+  update_after: 1000
+  # DroQ recipe (P1): critic LayerNorm lets us raise the update-to-data ratio for
+  # much faster sample efficiency on the dynamic scenario. Do NOT raise
+  # updates_per_step without critic_layernorm — a high UTD without normalization
+  # diverges.
+  updates_per_step: 2
+  critic_layernorm: true
+  # Prioritized Experience Replay (P2): focus learning on rare churn/regime/corr
+  # events. dropout stays 0 alongside PER (both add variance to the TD target).
+  prioritized: true
+  auto_entropy: true
+
+run:
+  episodes: 100
+  seed: 1
+  cap_mbps: 20.0             # generous normalizer (6 paths, regime up to 1.3x)
+  out_dir: "runs"
+  path_arch: scoring    # the dynamic-input model this scenario is built for
