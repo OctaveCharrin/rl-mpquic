@@ -45,11 +45,13 @@ import json
 import math
 import os
 import statistics
+import subprocess
 import sys
 import time
 from typing import Dict, List, Optional, Tuple
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _ROOT)
 
 from src.train.config import load_config  # noqa: E402
 from src.train.evaluate import run_evaluation  # noqa: E402
@@ -106,6 +108,62 @@ def _paired_delta(
     }
 
 
+def _run_cell_ns3(
+    *,
+    config_path: str,
+    profile: Optional[str],
+    episodes: int,
+    seed: int,
+    app_ckpt: str,
+    path_ckpt: str,
+    cell_dir: str,
+    use_learned_vmaf: Optional[bool],
+) -> Dict[str, object]:
+    """Run one NS-3 cell in a **fresh process** and read its JSON back.
+
+    ns3-ai can create its shared-memory segment exactly once per process. The
+    segment is a function-local ``static`` inside ``Ns3AiMsgInterfaceImpl``'s
+    constructor (``contrib/ai/model/msg-interface/ns3-ai-msg-interface.h``), so a
+    second ``Experiment`` in the same interpreter unlinks the shm file, *skips*
+    re-constructing the already-initialized static segment, and then throws
+    ``boost::interprocess_exception::library_error`` when it tries to construct
+    message objects that are still living in it. ``Experiment``'s own singleton
+    guard does not catch this: it writes ``self._created``, an instance
+    attribute, so the class attribute stays ``False`` and a second instance
+    sails past it into the boost error. One process per cell is the only way to
+    sweep a grid.
+
+    It is also the only way ``--seeds`` means anything on NS-3: the seed is a
+    process-start CLI argument, so an in-band ``ACT_RESET`` cannot re-seed the
+    simulator.
+    """
+    cell_dir = os.path.abspath(cell_dir)
+    cmd = [
+        sys.executable,
+        os.path.join(_ROOT, "evaluate.py"),
+        "--config", config_path,
+        "--backend", "ns3",
+        "--episodes", str(episodes),
+        "--seed", str(seed),
+        "--app", app_ckpt,
+        "--path", path_ckpt,
+        "--out", cell_dir,
+        "--ablation",
+    ]
+    if profile:
+        cmd += ["--profile", profile]
+    if use_learned_vmaf:
+        cmd += ["--learned-vmaf"]
+    proc = subprocess.run(cmd, cwd=_ROOT)
+    if proc.returncode != 0:
+        raise SystemExit(
+            f"NS-3 cell failed (exit {proc.returncode}). Reproduce with:\n  "
+            + " ".join(cmd)
+        )
+    with open(os.path.join(cell_dir, "evaluation_results.json")) as fh:
+        return json.load(fh)
+
+
 def _run_set(
     cfg,
     *,
@@ -117,6 +175,8 @@ def _run_set(
     backend: str,
     out_dir: str,
     use_learned_vmaf: Optional[bool],
+    config_path: str = "configs/dynamic.yaml",
+    profile: Optional[str] = None,
 ) -> Dict[str, Dict[str, Dict[str, float]]]:
     """Run one arm over the (checkpoint x evaluation-seed) grid; aggregate it.
 
@@ -125,6 +185,10 @@ def _run_set(
     stability and for the paired A/B delta. ``train_std`` is present only when
     more than one checkpoint was given: it is the standard deviation of the
     per-training-seed mean QoE, i.e. how much the *learner* varies run to run.
+
+    ``--backend ns3`` runs each cell in its own subprocess (see
+    :func:`_run_cell_ns3`); ``mock`` stays in-process. Cells are sequential
+    either way -- concurrent NS-3 jobs collide on the shared-memory segment.
     """
     # policy -> metric -> [per-cell scalar]
     collected: Dict[str, Dict[str, List[float]]] = {}
@@ -141,18 +205,30 @@ def _run_set(
             cell_dir = os.path.join(out_dir, label, cell_name)
             tag = f" ckpt {train_idx} ({app_ckpt})" if multi else ""
             print(f"\n=== {label}: seed {seed}{tag} ===", flush=True)
-            res = run_evaluation(
-                cfg,
-                backend=backend,
-                episodes=episodes,
-                seed=seed,
-                app_ckpt=app_ckpt,
-                path_ckpt=path_ckpt,
-                out_dir=cell_dir,
-                save_json=True,
-                use_learned_vmaf=use_learned_vmaf,
-                ablation=True,
-            )
+            if backend == "ns3":
+                res = _run_cell_ns3(
+                    config_path=config_path,
+                    profile=profile,
+                    episodes=episodes,
+                    seed=seed,
+                    app_ckpt=app_ckpt,
+                    path_ckpt=path_ckpt,
+                    cell_dir=cell_dir,
+                    use_learned_vmaf=use_learned_vmaf,
+                )
+            else:
+                res = run_evaluation(
+                    cfg,
+                    backend=backend,
+                    episodes=episodes,
+                    seed=seed,
+                    app_ckpt=app_ckpt,
+                    path_ckpt=path_ckpt,
+                    out_dir=cell_dir,
+                    save_json=True,
+                    use_learned_vmaf=use_learned_vmaf,
+                    ablation=True,
+                )
             for policy, s in res["summary"].items():
                 pm = collected.setdefault(policy, {m: [] for m in _METRICS})
                 for m, fn in _METRICS.items():
@@ -374,6 +450,7 @@ def main() -> None:
         cfg, label=args.label_a, app_ckpts=args.app, path_ckpts=args.path,
         seeds=args.seeds, episodes=args.episodes, backend=args.backend,
         out_dir=out_dir, use_learned_vmaf=ulv,
+        config_path=args.config, profile=args.profile,
     )
     sets.append((args.label_a, agg_a))
     if args.app_b is not None:
@@ -381,6 +458,7 @@ def main() -> None:
             cfg, label=args.label_b, app_ckpts=args.app_b, path_ckpts=args.path_b,
             seeds=args.seeds, episodes=args.episodes, backend=args.backend,
             out_dir=out_dir, use_learned_vmaf=ulv,
+            config_path=args.config, profile=args.profile,
         )
         sets.append((args.label_b, agg_b))
 
@@ -407,6 +485,13 @@ def main() -> None:
     summary_out = {
         "meta": {
             "config": args.config,
+            # The evaluation objective. Load-bearing for the role-transfer matrix
+            # and for any conditioned-policy grading, where the same checkpoints
+            # are graded under several different intents.
+            "profile": args.profile,
+            "intent_conditioning": cfg.intent.conditioning,
+            "deadline_ms": cfg.deadline_ms,
+            "reward_weights": cfg.weights.to_dict(),
             "backend": args.backend,
             "seeds": args.seeds,
             "train_checkpoints": {

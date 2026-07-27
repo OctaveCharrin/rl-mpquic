@@ -33,11 +33,12 @@ from __future__ import annotations
 import json
 import os
 import time
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
 from ..ns3env.dataplane import FrameObs
+from ..ns3env.intent import IntentSpec
 from ..ns3env.realtime_env import HierarchicalRealtimeEnv
 from ..rl.app_agent import AppAgent
 from ..rl.path_agent import PathAgent
@@ -377,6 +378,8 @@ def run_evaluation(
     save_json: bool = True,
     use_learned_vmaf: Optional[bool] = None,
     ablation: bool = False,
+    intent: Optional[IntentSpec] = None,
+    policies: Optional[Sequence[str]] = None,
 ) -> Dict[str, object]:
     """Evaluate baselines (+ learned policy if checkpoints given).
 
@@ -407,9 +410,39 @@ def run_evaluation(
 
     A standalone ``webrtc`` baseline (GCC bitrate + proportional split) is always
     included, independent of ``ablation``.
+
+    ``policies`` restricts which of the constructed policies are actually rolled
+    out (order preserved). Every policy costs ``episodes`` rollouts, so a sweep
+    that only needs ``learned`` plus one reference control runs ~2x faster by
+    naming them. ``None`` (default) runs all of them, unchanged.
+
+    ``intent`` overrides the evaluation objective (reward weights + deadline +,
+    for a conditioned policy, the intent input) with an arbitrary point in the
+    intent space. Leave it ``None`` to evaluate at the config's own operating
+    point, which is what ``--profile`` selects; pass one to sweep the space
+    between the named profiles (W3, zero-shot interpolation). Evaluation **never
+    randomizes** the intent — one run, one objective.
+
+    **NS-3 caveat:** the deadline reaches the C++ scenario as a process-start CLI
+    argument, so an ``intent`` whose deadline differs from ``cfg.deadline_ms``
+    changes only how Python *scores* the episode, not how the simulator drops
+    late frames. Overriding the intent on ``--backend ns3`` is therefore rejected
+    unless the deadline matches.
     """
+    # Captured before the local `policies` dict shadows the parameter.
+    _only = list(dict.fromkeys(policies)) if policies is not None else None
     if use_learned_vmaf is not None:
         cfg.use_learned_vmaf = bool(use_learned_vmaf)
+    if (
+        intent is not None
+        and backend == "ns3"
+        and abs(float(intent.deadline_ms) - float(cfg.deadline_ms)) > 1e-9
+    ):
+        raise ValueError(
+            f"intent override deadline {intent.deadline_ms} ms != config "
+            f"{cfg.deadline_ms} ms; the NS-3 body fixes the deadline at process "
+            "start, so the override would only change the scoring, not the sim"
+        )
     dp = cfg.make_dataplane(backend, seed=seed, show_output=show_output)
     env = HierarchicalRealtimeEnv(
         dp,
@@ -417,7 +450,12 @@ def run_evaluation(
         weights=cfg.weights,
         episode_seconds=cfg.episode_seconds,
         vmaf_fn=cfg.build_vmaf_fn(),
+        deadline_ms=cfg.deadline_ms,
+        intent_conditioning=cfg.intent.conditioning,
+        obs_norm=cfg.intent.obs_norm,
     )
+    if intent is not None:
+        env.set_intent(intent)
     env.reset(seed=seed)
 
     bitrate_heur = _heuristic_bitrate(cfg)
@@ -446,6 +484,14 @@ def run_evaluation(
             # not masked. Its matched proportional-split reference is the
             # standalone ``webrtc`` baseline above (same driver + split).
             policies["path_only_gcc"] = (_GccBitrate(cfg), learned_split)
+
+    if _only is not None:
+        unknown = [n for n in _only if n not in policies]
+        if unknown:
+            raise ValueError(
+                f"unknown policy name(s) {unknown}; available: {sorted(policies)}"
+            )
+        policies = {n: policies[n] for n in _only}
 
     summary: Dict[str, Dict] = {}
     distributions: Dict[str, Dict] = {}
@@ -526,10 +572,13 @@ def run_evaluation(
             "fps": cfg.fps,
             "episode_seconds": cfg.episode_seconds,
             "app_period_s": cfg.app_period_s,
-            "deadline_ms": cfg.deadline_ms,
+            # The env's, not the config's: an `intent` override retargets both.
+            "deadline_ms": env.deadline_ms,
             "bitrate_kbps": [cfg.video.min_bitrate_kbps, cfg.video.max_bitrate_kbps],
-            "reward_weights": cfg.weights.to_dict(),
+            "reward_weights": env.weights.to_dict(),
             "path_arch": cfg.path_arch,
+            "intent_conditioning": cfg.intent.conditioning,
+            "intent": env.intent.to_dict() if cfg.intent.enabled else None,
             "dynamics_enabled": cfg.dynamics is not None,
             "paths": cfg.paths,
             "has_learned": "learned" in policies,

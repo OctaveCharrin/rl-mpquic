@@ -25,6 +25,7 @@ from ..ns3env.dataplane import (
     Ns3Config,
     Ns3DataPlane,
 )
+from ..ns3env.intent import IntentSpec, resolve_conditioning
 from ..ns3env.qoe import QoEWeights, VmafFn
 from ..ns3env.video_source import VideoSourceConfig
 from ..rl.sac_agent import SACConfig
@@ -54,6 +55,57 @@ def parse_delay_ms(delay: str) -> float:
 
 
 @dataclass
+class IntentConfig:
+    """Intent-conditioning settings (the ``intent:`` YAML block; W1).
+
+    ``conditioning`` selects *where* the intent vector is injected —
+    ``none`` (legacy, byte-identical to pre-W1), ``global`` (context slot only:
+    the W2 control arm, provably unable to move the split) or ``perpath``
+    (context slot **and** every per-path row).
+
+    ``randomize`` turns on per-episode intent sampling during **training only**,
+    exactly like ``dynamics.randomize``: :mod:`src.train.evaluate` never resamples,
+    so an evaluation always runs at the single intent the config/``--profile``
+    names. It is also **mock-only** — the NS-3 body takes ``deadlineMs`` as a
+    process-start CLI argument, so the deadline cannot vary per episode there.
+
+    ``anchors`` names the profile fragments that seed the intent space; they are
+    resolved to :class:`~src.ns3env.intent.IntentSpec` at config-load time (the
+    config path is what makes ``configs/profiles/<name>.yaml`` resolvable).
+    """
+
+    conditioning: str = "none"
+    randomize: bool = False
+    # Observation scaling for latency/jitter: "profile" (Variant A, legacy — the
+    # reward's per-intent normalizers double as observation scales) or "fixed"
+    # (Variant B, scoped to observations — a global standards-anchored scale).
+    # Variant A leaks the intent into the per-path rows through the sRTT column,
+    # which is why the exact-cancellation control arm needs "fixed"; see
+    # HierarchicalRealtimeEnv and docs/RESULTS.md §10.
+    obs_norm: str = "profile"
+    anchor_names: List[str] = field(
+        default_factory=lambda: ["interactive", "presenter", "passive"]
+    )
+    anchors: List[IntentSpec] = field(default_factory=list)
+    continuous: bool = True
+    anchor_frac: float = 0.5
+
+    @property
+    def enabled(self) -> bool:
+        return self.conditioning != "none"
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "conditioning": self.conditioning,
+            "randomize": self.randomize,
+            "obs_norm": self.obs_norm,
+            "anchors": [a.to_dict() for a in self.anchors],
+            "continuous": self.continuous,
+            "anchor_frac": self.anchor_frac,
+        }
+
+
+@dataclass
 class ExperimentConfig:
     paths: List[Dict[str, Any]] = field(default_factory=list)
     video: VideoSourceConfig = field(default_factory=VideoSourceConfig)
@@ -79,12 +131,24 @@ class ExperimentConfig:
     # Optional non-stationary mock dynamics (None => fully static mock network).
     # Ignored by the NS-3 backend.
     dynamics: Optional[DynamicsConfig] = None
+    # Intent conditioning (W1). Default `conditioning: none` => the observation
+    # contract is exactly what it was before W1, so pre-W1 checkpoints load.
+    intent: IntentConfig = field(default_factory=IntentConfig)
     # Use the WebRTC-grounded learned QoS->VMAF surrogate for the App reward's
     # quality term instead of the default bitrate-only log curve.
     use_learned_vmaf: bool = False
     learned_vmaf_model: Optional[str] = None  # optional explicit model path
 
     # -- derived objects ---------------------------------------------------- #
+
+    def intent_spec(self, name: str = "config") -> IntentSpec:
+        """This config's own operating point as an :class:`IntentSpec`.
+
+        After ``--profile passive`` this is the passive objective, so evaluating
+        a conditioned policy under a profile automatically *tells* it which
+        objective it is being graded on.
+        """
+        return IntentSpec(weights=self.weights, deadline_ms=self.deadline_ms, name=name)
 
     def build_vmaf_fn(self) -> Optional[VmafFn]:
         """Learned VMAF scorer if enabled, else None (default log curve)."""
@@ -173,6 +237,10 @@ def load_config(
     # it is deep-merged so the profile *wins* for the keys it sets (the base config
     # supplies topology/video/sac/run). Absent => legacy path.
     profile_name = profile or data.get("profile")
+    # Kept pre-merge: intent anchors are built by merging *each* profile onto the
+    # unprofiled base, so an anchor is exactly the objective `--profile <name>`
+    # would produce (the base supplies e_util/util_norm_kbps, which no profile sets).
+    base_data = data
     if profile_name:
         data = _deep_merge(data, _load_profile(profile_name, base_config_path=path))
 
@@ -236,7 +304,57 @@ def load_config(
     cfg.transport = str(run.get("transport", "tcp"))
 
     cfg.dynamics = _parse_dynamics(data.get("dynamics"))
+    cfg.intent = _parse_intent(
+        data.get("intent"), base_data=base_data, base_config_path=path
+    )
     return cfg
+
+
+def _parse_intent(
+    d: Optional[Dict[str, Any]],
+    *,
+    base_data: Dict[str, Any],
+    base_config_path: str,
+) -> IntentConfig:
+    """Build an :class:`IntentConfig` from the optional ``intent:`` YAML block.
+
+    Absent (or ``conditioning: none``) => the legacy unconditioned contract. The
+    anchor profile names are resolved *here*, while the config path is still
+    known, into fully-formed :class:`IntentSpec` objects.
+    """
+    if not d:
+        return IntentConfig()
+    cfg = IntentConfig(
+        conditioning=resolve_conditioning(d.get("conditioning")),
+        randomize=bool(d.get("randomize", False)),
+        obs_norm=str(d.get("obs_norm", "profile")),
+        anchor_names=[str(x) for x in (d.get("anchors") or IntentConfig().anchor_names)],
+        continuous=bool(d.get("continuous", True)),
+        anchor_frac=float(d.get("anchor_frac", 0.5)),
+    )
+    cfg.anchors = [
+        _intent_anchor(name, base_data=base_data, base_config_path=base_config_path)
+        for name in cfg.anchor_names
+    ]
+    return cfg
+
+
+def _intent_anchor(
+    name: str, *, base_data: Dict[str, Any], base_config_path: str
+) -> IntentSpec:
+    """One profile, resolved to the intent anchor ``--profile <name>`` would give.
+
+    The fragment is deep-merged onto the *unprofiled* base config, so keys no
+    profile sets (``e_util`` / ``util_norm_kbps``, which live in the scenario
+    config) are inherited rather than silently reset to their dataclass defaults.
+    Without that, a randomized-intent run would train against a subtly different
+    reward than the specialists it is being compared to.
+    """
+    merged = _deep_merge(base_data, _load_profile(name, base_config_path=base_config_path))
+    weights = QoEWeights.from_mapping(merged.get("reward", {}))
+    ep = merged.get("episode", {}) or {}
+    deadline = float(merged.get("deadline_ms", ep.get("deadline_ms", 180.0)))
+    return IntentSpec(weights=weights, deadline_ms=deadline, name=name)
 
 
 def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:

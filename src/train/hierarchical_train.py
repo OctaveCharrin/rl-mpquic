@@ -26,6 +26,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import torch
 
+from ..ns3env.intent import IntentSpec, stratified_intent_schedule
 from ..ns3env.realtime_env import HierarchicalRealtimeEnv
 from ..rl.app_agent import AppAgent
 from ..rl.path_agent import PathAgent
@@ -99,6 +100,9 @@ def run_training(
         weights=cfg.weights,
         episode_seconds=cfg.episode_seconds,
         vmaf_fn=vmaf_fn,
+        deadline_ms=cfg.deadline_ms,
+        intent_conditioning=cfg.intent.conditioning,
+        obs_norm=cfg.intent.obs_norm,
     )
     # First reset establishes num_paths (needed to size the path agent).
     env.reset(seed=base_seed)
@@ -159,9 +163,52 @@ def run_training(
     if _do_dr:
         print("domain randomization: resampling mock dynamics per episode", flush=True)
 
+    # Per-episode intent randomization (W1). Mock-only for the same structural
+    # reason as DR: the intent carries `deadline_ms`, and the NS-3 body takes it
+    # as a process-start CLI argument, so it cannot change per episode there.
+    # The schedule is stratified (equal episodes per anchor) and drawn once from
+    # `base_seed`, so a given (seed, episode) is reproducible.
+    _intent_schedule: Optional[List[IntentSpec]] = None
+    if cfg.intent.randomize:
+        if not cfg.intent.enabled:
+            raise ValueError(
+                "intent.randomize requires intent.conditioning != 'none' — "
+                "randomizing the objective without telling the policy which one "
+                "it is serving trains a single compromise policy, not a "
+                "conditioned one"
+            )
+        if not cfg.intent.anchors:
+            raise ValueError("intent.randomize needs at least one intent.anchors entry")
+        if backend != "mock":
+            raise ValueError(
+                "intent.randomize is mock-only: the NS-3 scenario fixes deadlineMs "
+                "at process start, so the deadline cannot vary per episode"
+            )
+        _intent_schedule = stratified_intent_schedule(
+            episodes,
+            cfg.intent.anchors,
+            np.random.default_rng(base_seed),
+            anchor_frac=cfg.intent.anchor_frac,
+            continuous=cfg.intent.continuous,
+        )
+        print(
+            f"intent randomization: {cfg.intent.conditioning}-conditioned, "
+            f"stratified over {[a.name for a in cfg.intent.anchors]} "
+            f"({'continuous' if cfg.intent.continuous else 'anchors only'})",
+            flush=True,
+        )
+    elif cfg.intent.enabled:
+        print(
+            f"intent conditioning: {cfg.intent.conditioning}, fixed intent "
+            f"(b={cfg.weights.b_latency}, deadline={cfg.deadline_ms}ms)",
+            flush=True,
+        )
+
     history: List[Dict[str, float]] = []
     try:
         for ep in range(episodes):
+            if _intent_schedule is not None:
+                env.set_intent(_intent_schedule[ep])
             if _do_dr:
                 # Sample from the *original* base each episode; seed per episode so
                 # a given (seed, episode) is reproducible. reset() re-inits the
@@ -170,17 +217,28 @@ def run_training(
                     _base_dynamics, np.random.default_rng(base_seed + ep)
                 )
             stats = _run_episode(env, app, path_agent, seed=base_seed + ep, episode=ep)
+            if _intent_schedule is not None:
+                # The episode's objective is part of its record: a QoE of +0.36
+                # under `interactive` and +0.78 under `passive` are not comparable
+                # numbers, so a training curve is unreadable without this.
+                spec = _intent_schedule[ep]
+                stats["intent"] = spec.name
+                stats["intent_deadline_ms"] = float(spec.deadline_ms)
+                stats["intent_b_latency"] = float(spec.weights.b_latency)
             history.append(stats)
             # Checkpoint after every episode so an interrupted run still leaves a
             # usable (latest) model rather than nothing. Buffers persist on cadence.
             _save_ckpts(save_buffers=((ep + 1) % max(1, persist_buffer_every) == 0))
             if log_every and ep % log_every == 0:
+                intent_tag = (
+                    f" intent={stats['intent']}" if "intent" in stats else ""
+                )
                 print(
                     f"[ep {ep:3d}] QoE={stats['app_reward_mean']:+.3f} "
                     f"P={stats['path_reward_mean']:+.3f} "
                     f"bitrate={stats['bitrate_mean_kbps']:6.0f}kbps "
                     f"lat={stats['latency_mean_ms']:6.1f}ms "
-                    f"loss={stats['loss_mean']:.3f}",
+                    f"loss={stats['loss_mean']:.3f}{intent_tag}",
                     flush=True,
                 )
     finally:
@@ -287,6 +345,7 @@ def _config_summary(cfg: ExperimentConfig) -> Dict[str, object]:
         "reward_weights": cfg.weights.to_dict(),
         "use_learned_vmaf": cfg.use_learned_vmaf,
         "path_arch": cfg.path_arch,
+        "intent": cfg.intent.to_dict(),
         "dynamics": dataclasses.asdict(cfg.dynamics) if cfg.dynamics else None,
         "paths": cfg.paths,
     }
