@@ -15,13 +15,24 @@ After each step, `docs/RESULTS.md` names the section its result belongs in.
 | mock training, 100 episodes | ~4–4.5 h per seed; **3 seeds run concurrently** under `OMP_NUM_THREADS=4` |
 | NS-3 training, 100 episodes | **~4 h — same as mock** (5-ep probe: 441 s vs 436 s). But **strictly sequential**, see below |
 | `ab_eval` 3 checkpoints × 3 seeds × 5 episodes (mock) | ~15 min |
-| `ab_eval` on `--backend ns3` | slower and sequential; time it on step 4 before scaling up |
+| `ab_eval` 3 checkpoints × 3 seeds × 5 episodes (ns3) | ~20 min (measured: 29 s per 1-episode cell, sequential) |
 
 > **NS-3 cannot be parallelized.** `ns3ai_utils.Experiment` and
 > `ns3-ai-msg-interface.h` both default the shared-memory segment to `"My Seg"` and
 > nothing overrides it, so two concurrent `--backend ns3` processes collide (verified:
 > one completes, the other hangs). Never background more than one NS-3 job.
 > `export NS3_DIR=/home/ubuntu/ns-3-dev` before any NS-3 step.
+>
+> **One segment per *process*, too.** The segment is a function-local `static` in
+> `Ns3AiMsgInterfaceImpl`'s constructor, so a second `Experiment` in the same
+> interpreter unlinks the shm file, silently reuses the already-initialized static
+> segment, and dies with `boost::interprocess_exception::library_error` when it
+> re-constructs the message objects. (`Experiment`'s own singleton guard misses
+> this — it sets `self._created`, an *instance* attribute, so the class attribute
+> stays `False`.) `ab_eval --backend ns3` therefore runs **each cell in its own
+> subprocess** (`_run_cell_ns3`); anything else that sweeps a grid on NS-3 must do
+> the same. This is also why `--seeds` only works that way: the seed is a
+> process-start CLI argument, not something an in-band `ACT_RESET` can change.
 
 Total: **~22 h of compute**, of which ~13 h is mock training (steps 1–2), ~1 h is
 evaluation (steps 3–4) and ~8 h is NS-3 (step 5).
