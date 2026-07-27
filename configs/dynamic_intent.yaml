@@ -1,0 +1,131 @@
+# W1 — the intent-conditioned SINGLE policy (docs/THESIS_BRIEF.md §3).
+#
+# One policy replaces the three role specialists. The objective it is being
+# asked to serve — the reward weights plus the deadline — is handed to it as an
+# explicit input, resampled every episode from a stratified, continuous schedule
+# over the three named profiles.
+#
+# Identical to configs/dynamic.yaml except for the `intent:` block below, so any
+# difference against `runs/prof2-*` (D2b's matched-budget specialists) is the
+# conditioning and nothing else.
+#
+#   uv run python train.py --config configs/dynamic_intent.yaml \
+#       --backend mock --episodes 100 --seed 1 --out-dir runs/intent-pp-s1
+#
+# Grade it per intent with `--profile <role>`, which pins BOTH the reward it is
+# scored under and the intent vector it is told:
+#
+#   uv run python scripts/ab_eval.py --config configs/dynamic_intent.yaml \
+#       --profile passive --app runs/intent-pp-s{1,2,3}/app.pth \
+#       --path runs/intent-pp-s{1,2,3}/path.pth --seeds 1000 2000 3000
+#
+# CONTROL ARM: configs/dynamic_intent_glob.yaml (conditioning: global) — the
+# same run with the intent reaching only the global slot, which W2 proves cannot
+# move the split.
+
+topology:
+  paths:
+    - {rate: "3Mbps",   delay: "10ms", cross_frac: 0.40}   # clean, low RTT
+    - {rate: "2.5Mbps", delay: "15ms", cross_frac: 0.45}   # clean
+    - {rate: "2.5Mbps", delay: "40ms", cross_frac: 0.30}   # latency trap
+    - {rate: "2Mbps",   delay: "20ms", cross_frac: 0.55}   # congested
+    - {rate: "3Mbps",   delay: "25ms", cross_frac: 0.50}   # shared-bottleneck A
+    - {rate: "2.5Mbps", delay: "30ms", cross_frac: 0.50}   # shared-bottleneck B
+
+video:
+  fps: 30
+  min_bitrate_kbps: 300
+  max_bitrate_kbps: 6000
+  init_bitrate_kbps: 1500
+  frame_size_jitter: 0.25
+  keyframe_interval: 30
+
+episode:
+  seconds: 30
+  app_period_s: 1.0
+  warmup_s: 1.0
+
+# ---------------------------------------------------------------------------
+# Intent conditioning (W1). `perpath` injects the intent into the per-path rows
+# as well as the global slot — REQUIRED for the path agent: a global-only intent
+# shifts every per-path logit by the same constant and the softmax cancels it
+# exactly (docs/THESIS_BRIEF.md §3.2 / T1, verified by
+# tests/test_intent_conditioning.py).
+#
+# `randomize` is TRAINING-ONLY and mock-only (the intent carries deadline_ms,
+# which the NS-3 body fixes at process start). Evaluation always runs at one
+# fixed intent.
+# ---------------------------------------------------------------------------
+intent:
+  conditioning: perpath
+  randomize: true
+  anchors: [interactive, presenter, passive]
+  # Stratified: each anchor gets an equal share of episodes (matching Chapter 4's
+  # protocol). Half of those episodes sit exactly on their anchor; the other half
+  # are displaced toward another anchor by lambda ~ U(0, 0.5), so the interior of
+  # the intent space is covered without dissolving the stratification.
+  #
+  # CAREFUL with what this licenses. No interior point is a *named* anchor, but
+  # with continuous: true and anchor_frac: 0.5 the interior IS SAMPLED during
+  # training — so W3 on this config measures interpolation *within* the training
+  # distribution, not zero-shot generalization. Only lambda < 0 and lambda > 1
+  # (the extrapolation points) are genuinely unseen. Set anchor_frac: 1.0 to
+  # train on the three anchors alone; that is the arm the strong claim needs.
+  continuous: true
+  anchor_frac: 0.5
+
+# The base reward block. Under `randomize` it is overwritten per episode by the
+# sampled intent; it still supplies the keys no profile sets (e_util /
+# util_norm_kbps), and it is the operating point when randomization is off.
+reward:
+  a_quality: 1.0
+  b_latency: 0.5
+  c_jitter: 0.5
+  d_loss: 1.0
+  latency_norm_ms: 200.0
+  jitter_norm_ms: 50.0
+  e_util: 0.25
+  util_norm_kbps: 3300.0
+
+# ---------------------------------------------------------------------------
+# Non-stationary dynamics — identical to configs/dynamic.yaml.
+# ---------------------------------------------------------------------------
+dynamics:
+  enabled: true
+  churn: true
+  churn_up_rate: 0.30
+  churn_down_rate: 0.08
+  min_active: 3
+  regime: true
+  regime_rate: 0.20
+  regime_lo: 0.55
+  regime_hi: 1.25
+  burst: true
+  burst_rate: 0.10
+  burst_intensity: 0.45
+  burst_duration_s: 0.5
+  corr_groups: [[4, 5]]
+  corr_rate: 0.05
+  corr_intensity: 0.50
+  corr_duration_s: 1.2
+
+sac:
+  hidden_dim: 256
+  gamma: 0.99
+  tau: 0.005
+  lr: 0.0003
+  batch_size: 256
+  buffer_size: 200000
+  start_steps: 1000
+  update_after: 1000
+  updates_per_step: 2
+  critic_layernorm: true
+  prioritized: true
+  auto_entropy: true
+
+run:
+  episodes: 100
+  seed: 1
+  cap_mbps: 20.0
+  out_dir: "runs"
+  path_arch: scoring
