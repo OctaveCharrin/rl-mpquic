@@ -1,19 +1,35 @@
 # Results — the evidence ledger
 
 What the experiments in the `RUNBOOK.md` appendix actually produced (executed
-2026-07-24 → 2026-07-26, at commit `641f8ac`). Companion to `docs/ROADMAP.md` (the
-plan) and `docs/EXPERIMENTS.md` (the space of things that *can* be run); this file
-is the record of what *was* run and what it showed — including the negative results.
+2026-07-24 → 2026-07-28). Companion to `docs/ROADMAP.md` (the plan) and
+`docs/EXPERIMENTS.md` (the space of things that *can* be run); this file is the record
+of what *was* run and what it showed — including the negative results, of which there
+are now more than positive ones.
 
 **Rule for this file:** every number cites the artifact it came from. Nothing here
 is an estimate. Where the evidence does not support a claim, §8 says so.
+
+**Start here.** §8 is the one-screen evidence ledger — every claim with its current
+status. Two sections carry findings that are not about any single feature:
+
+* **§11** — the methodological finding that emerged from writing the rest: four results
+  in this file were retracted or narrowed once they were re-run over three training
+  seeds instead of one, and two of the four had originally been reported from the most
+  favourable cell available.
+* **§7.2 / §7.3** — mock QoE and NS-3 QoE are **uncorrelated across training seeds**
+  (ρ = −0.086, n = 6), and §7.3 says why: the variable that decides the NS-3 outcome is
+  delay-weighted allocation, which the mock's queue model compresses to a 1.9 ms band.
+  This bounds what every mock-only result in this file can claim.
+
+The largest *positive* effect measured anywhere is **§12** (the `scoring` path head:
++0.231 paired, 9/9 cells), not any of the tuning knobs.
 
 ---
 
 ## 1. Provenance
 
 All training was on the **mock** backend with the **log-VMAF** quality curve
-(`learned_vmaf: false`); the NS-3 body appears only in §7. Sources: each run's
+(`learned_vmaf: false`); the NS-3 body appears only in §7 (and §7.2, which is where that choice is shown to matter most). Sources: each run's
 `stats.json` (`backend`/`episodes`/`path_arch`/`config`) and each A/B's
 `ab_summary.json:meta`.
 
@@ -28,6 +44,12 @@ All training was on the **mock** backend with the **log-VMAF** quality curve
 | + domain randomization | `runs/dyn-dr-s{1,2,3}` | `dynamic_dr.yaml` | `scoring` | 100 | `runs/ab-dr-3seed` |
 | + attention pool | `runs/dyn-attn-s{1,2,3}` | `dynamic_attn.yaml` | `scoring_attn` | 100 | `runs/ab-attn-3seed` |
 | PopArt (parked) | `runs/popart-smoke-s{1,2}` | `dynamic_popart.yaml` | `scoring` | 10 | — (not graded) |
+| headline seeds 4–6 | `runs/dyn-s{4,5,6}` | `dynamic.yaml` | `scoring` | 100 | `runs/ab-ns3-6seed`, `runs/ab-mock-6seed` |
+| flat path head (W5) | `runs/flat-s{1,2,3}` | `dynamic_flat.yaml` | **`flat`** | 100 | `runs/ab-w5-arch` |
+| DroQ/PER off (D3) | `runs/plain-s{1,2,3}` | `dynamic_plain.yaml` | `scoring` | 100 | `runs/ab-d3-flags` |
+| intent, per-path (W1) | `runs/intent-pp-s{1..6}` | `dynamic_intent.yaml` | `scoring` | 100 | `runs/ab-intent-pp-*`, `runs/ab-intent6-pp-*` |
+| intent, global (W1) | `runs/intent-gl-s{1..6}` | `dynamic_intent_glob.yaml` | `scoring` | 100 | `runs/ab-intent-gl-*`, `runs/ab-intent6-gl-*` |
+| roles @ matched budget (D2b) | `runs/prof2-{interactive,presenter,passive}-s{1,2,3}` | `dynamic.yaml --profile <role>` | `scoring` | 100 | `runs/ab-prof2-ev*-tr*` |
 
 Every A/B used evaluation seeds `1000 2000 3000` × 5 episodes.
 
@@ -140,6 +162,44 @@ where delay is priced hardest — a mechanism-level confirmation, not just an av
 Caveat: `prof-interactive-s1` trained for 200 episodes vs 100 for the other two
 (`runs/prof-*/stats.json`), so cross-role comparisons of *convergence* are not clean.
 Within-column baseline comparisons are unaffected.
+
+### 3.2 D2b confirms the headline at three training seeds
+
+Source: the diagonal cells of `runs/ab-prof2-ev{role}-tr{role}/ab_summary.json`
+(3 training seeds × 3 eval seeds each). §3 above is one training seed per role, with a
+doubled budget on `interactive`; this is the matched-budget, seed-honest version of the
+same table. `learned` QoE `[trainSD]`:
+
+| Policy | interactive | presenter | passive |
+|---|---|---|---|
+| `learned` | **0.6352** [0.019] | **0.7192** [0.018] | **0.8095** [0.023] |
+| `path_only_gcc` (ablation) | 0.5737 [0.000] | 0.6074 [0.009] | 0.6770 [0.006] |
+| `webrtc` (best pure heuristic) | 0.5699 [0.000] | 0.6005 [0.000] | 0.6669 [0.000] |
+| `single` | 0.4559 | 0.4962 | 0.5119 |
+| `app_only` (ablation) | 0.2200 [0.044] | 0.4410 [0.033] | 0.6822 [0.018] |
+| `proportional` | 0.2381 | 0.2749 | 0.3324 |
+| `even` | 0.1263 | 0.1576 | 0.2231 |
+| `random` | 0.1176 | 0.1535 | 0.2171 |
+
+**The headline result survives.** Margin of `learned` over the best pure heuristic
+(`webrtc`): **+11.5% / +19.8% / +21.4%** — within a point of §3's single-seed
++10.7% / +19.6% / +20.4%. Over the stronger `path_only_gcc` *ablation*:
++10.7% / +18.4% / +19.6%. Every margin is an order of magnitude above the 0.018–0.023
+trainSD. `learned` is first in **9/9** presenter and passive cells and **8/9**
+interactive cells (`path_only_gcc` wins `t2/s3000`).
+
+The scheduler-value trend also survives: `app_only` reaches **35% / 61% / 84%** of
+`learned` as the deadline relaxes (§3 reported 39 / 55 / 81 at one seed) — same
+monotone ordering, same interpretation.
+
+> **Terminology fix.** §3 calls `path_only_gcc` "the best heuristic". It is not a
+> heuristic — it is an *ablation* containing the learned Path agent under a GCC bitrate
+> driver. The best genuinely hand-written policy is `webrtc`. Both margins are given
+> above so the claim can be stated either way without ambiguity; the thesis should quote
+> the `webrtc` margin when it says "beats every heuristic" and the `path_only_gcc`
+> margin when it says "beats both ablations".
+
+---
 
 ### 3.1 Role-transfer matrix — **2 of 3 diagonals hold** (SUPERSEDED by §10.4.1)
 
@@ -313,7 +373,11 @@ direction**. Leave it off.
 
 ---
 
-## 7. NS-3 backend: zero-shot sim-to-sim transfer — **positive**
+## 7. NS-3 backend: zero-shot sim-to-sim transfer — **positive** (SUPERSEDED by §7.1)
+
+> **Stale.** This is one cell — `dyn-s1` at eval seed 1000 — and D4 (§7.1) now shows it
+> is the single most favourable of the nine. `learned` does **not** rank first on NS-3
+> at 3 training seeds × 3 eval seeds. Kept for provenance; do not cite as current.
 
 Source: `runs/eval-ns3/evaluation_results.json` (`dyn-s1`, mock-trained, evaluated
 on the NS-3 body without retraining; 1 seed, 5 episodes, **TCP** subflows — the
@@ -344,77 +408,314 @@ Two differences from the mock worth stating plainly:
   evidence that the mock's failure model is optimistic — see `TUNING_DYNAMICS.md` §4
   for the structural asymmetries behind it.
 
+### 7.1 D4 — at 3 training seeds, the ranking does **not** transfer
+
+Source: `runs/ab-ns3-3seed/ab_summary.json` (3 training checkpoints × 3 eval seeds =
+9 NS-3 cells, 5 episodes, TCP). Each cell is its own NS-3 process — see the runbook
+note on why a single-process grid is impossible.
+
+| policy | QoE | ±95% | trainSD | VMAF | lat (ms) | loss | kbps |
+|---|---|---|---|---|---|---|---|
+| `path_only_gcc` | **0.372** | 0.020 | **0.015** | 70.8 | 73.2 | 0.110 | 2023 |
+| `learned` | 0.328 | 0.065 | **0.092** | 77.5 | 89.1 | 0.174 | 2540 |
+| `webrtc` | 0.298 | 0.011 | 0.000 | 57.2 | 57.9 | 0.089 | 1404 |
+| `app_only` | 0.285 | 0.031 | 0.022 | 76.0 | 94.8 | 0.192 | 2398 |
+| `proportional` | 0.146 | 0.016 | 0.000 | 46.1 | 62.2 | 0.124 | 1276 |
+| `even` | 0.132 | 0.001 | 0.000 | 25.0 | 40.9 | 0.003 | 301 |
+| `random` | 0.127 | 0.001 | 0.000 | 25.2 | 40.2 | 0.002 | 303 |
+| `single` | **−0.131** | 0.080 | 0.000 | 67.3 | 145.1 | 0.407 | 2848 |
+
+Ranking **UNSTABLE**. `learned` tops only **4 of 9** cells; `path_only_gcc` beats it in
+5 and `app_only` in 3. The mean gap to `path_only_gcc` is −0.044 against a combined
+training-seed spread of ~0.093, so the correct statement is not "the heuristic wins" —
+it is that **`learned` is no longer distinguishable from the best heuristic on NS-3.**
+
+The variance is almost entirely *between training seeds*, and it is not subtle:
+
+| | eval 1000 | eval 2000 | eval 3000 | mean | cells won |
+|---|---|---|---|---|---|
+| `dyn-s1` (t0) | **0.388** | 0.189 | 0.208 | 0.262 | 1/3 |
+| `dyn-s2` (t1) | 0.333 | 0.290 | 0.245 | 0.289 | 0/3 |
+| `dyn-s3` (t2) | **0.449** | **0.429** | **0.423** | **0.434** | 3/3 |
+| `path_only_gcc` (all cells) | 0.340–0.404 | 0.330–0.349 | 0.380–0.411 | 0.372 | — |
+
+**One training seed transfers cleanly (`dyn-s3`, wins 3/3); the other two do not.**
+`path_only_gcc` meanwhile lands in 0.330–0.411 in every one of the nine cells — the
+heuristic is robust across the sim-to-sim gap in a way the learned policy is not.
+
+> **Overturns thesis claim 4** (brief §1.3: "Ranking transfers zero-shot to NS-3;
+> absolute QoE does not; `single` inverts"). Split it in three:
+> * **`single` inverts — CONFIRMED and stronger.** −0.131 at 3×3 (worst of eight, loss
+>   0.407), vs +0.033 in the single-cell §7. The mock's optimistic failure model is the
+>   best-supported finding in this section.
+> * **Absolute QoE does not transfer — CONFIRMED.** 0.328 on NS-3 vs 0.628 on mock.
+> * **Ranking transfers — REFUTED as stated.** It transferred for the one checkpoint
+>   originally tested, at the one eval seed originally tested. The prose must become:
+>   *sim-to-sim transfer is training-seed dependent; of three seeds, one retains its
+>   first-place ranking on NS-3 and two fall to a GCC-driven heuristic scheduler.*
+>
+> Note the provenance: §7's cell is `seed-1000-t0` — `dyn-s1`'s **best** eval seed by a
+> wide margin (0.388 vs 0.189 / 0.208). This is the third single-seed artifact this
+> file has had to retract (§2's `default-s1`, §3.1's `prof-*-s1`, now §7's `dyn-s1`),
+> and the pattern is consistent enough to be worth stating as a methodological finding
+> in its own right rather than three separate corrections.
+
+### 7.2 D4b — six training seeds: the refutation holds, and **mock rank does not predict NS-3 rank**
+
+Source: `runs/ab-ns3-6seed/ab_summary.json` (6 training checkpoints × 3 eval seeds = 18
+NS-3 cells) and its mock companion `runs/ab-mock-6seed/ab_summary.json` (same six
+checkpoints, same eval seeds, mock backend). `dyn-s{4,5,6}` are `dynamic.yaml` at seeds
+4/5/6, identical budget to `dyn-s{1,2,3}`.
+
+| policy | QoE | ±95% | trainSD | VMAF | lat (ms) | loss | kbps |
+|---|---|---|---|---|---|---|---|
+| `path_only_gcc` | **0.380** | 0.018 | **0.024** | 71.3 | 73.0 | 0.107 | 2079 |
+| `learned` | 0.348 | 0.044 | **0.081** | 77.0 | 86.4 | 0.155 | 2546 |
+| `webrtc` | 0.298 | 0.008 | 0.000 | 57.2 | 57.9 | 0.089 | 1404 |
+| `app_only` | 0.279 | 0.021 | 0.033 | 76.1 | 94.0 | 0.190 | 2401 |
+| `proportional` | 0.146 | 0.011 | 0.000 | 46.1 | 62.2 | 0.124 | 1276 |
+| `even` | 0.132 | 0.001 | 0.000 | 25.0 | 40.9 | 0.003 | 301 |
+| `random` | 0.127 | 0.001 | 0.000 | 25.2 | 40.2 | 0.002 | 303 |
+| `single` | **−0.131** | 0.055 | 0.000 | 67.3 | 145.1 | 0.407 | 2848 |
+
+Doubling the training seeds moved every number by less than 0.02 and changed no verdict.
+`learned` now tops **8 of 18** cells (4/9 at three seeds); the gap to `path_only_gcc` is
+−0.032 against a `learned` trainSD of 0.081. §7.1 stands as written.
+
+**The seed split is 3–3, and it is bimodal, not a spread.** Per training seed, mean QoE
+over the three eval seeds, on both backends:
+
+| checkpoint | mock QoE | NS-3 QoE | NS-3 cells won | transfers? |
+|---|---|---|---|---|
+| `dyn-s1` | 0.6276 (**best of 6**) | 0.262 (**worst of 6**) | 1/3 | no |
+| `dyn-s2` | 0.6026 (worst of 6) | 0.289 | 0/3 | no |
+| `dyn-s3` | 0.6203 | **0.434** | 3/3 | yes |
+| `dyn-s4` | 0.6210 | **0.402** | 3/3 | yes |
+| `dyn-s5` | 0.6150 | 0.273 | 0/3 | no |
+| `dyn-s6` | 0.6170 | **0.426** | 1/3 | yes (mean) |
+| — | mean 0.617, **SD 0.008** | mean 0.348, **SD 0.081** | 8/18 | 3 of 6 |
+
+The NS-3 column is two clusters — {0.262, 0.273, 0.289} and {0.402, 0.426, 0.434} — with
+nothing in between and `path_only_gcc` (0.380) sitting in the gap. That is what decides
+each seed's verdict: the low cluster loses to the heuristic, the high cluster beats it.
+
+**On the mock the same six policies are indistinguishable** (SD 0.008, range 0.025 —
+smaller than a single arm's eval-seed CI). The 10× variance inflation appears only on
+NS-3, and it is not a rescaling of the same ordering:
+
+> **Spearman ρ(mock rank, NS-3 rank) = −0.086 over six seeds** (Pearson r = 0.170).
+> Mock ranks `[6,1,4,5,2,3]`, NS-3 ranks `[1,3,6,4,2,5]`. The **best** mock checkpoint
+> (`dyn-s1`) is the **worst** on NS-3; the worst mock checkpoint (`dyn-s2`) is mid-table.
+
+This is the strongest form of the sim-to-real caveat this file can state, and it is a
+new claim, not a restatement of §7.1:
+
+> **Mock evaluation cannot be used to select a checkpoint for NS-3.** The correlation is
+> not weak, it is absent. Any procedure that trains N seeds on the mock, picks the best
+> by mock QoE, and reports it on NS-3 is — on this evidence — picking at random, and in
+> the one case tested would have picked the worst of six. §7's original single-cell
+> positive is exactly that failure mode caught in the act.
+
+Two consequences for the chapter:
+* Checkpoint selection must be done **on the target backend**, or not at all. Reporting a
+  distribution over seeds (as §7.1/§7.2 do) is the honest alternative.
+* The mock's low variance is itself the tell. An 0.008 spread across six independent
+  learners is not a sign that training is reliable; it is a sign the mock does not
+  resolve the differences between the policies that NS-3 does. Whatever separates
+  `dyn-s3` from `dyn-s1` — 0.17 of QoE on NS-3 — the mock scores at 0.007.
+
+**Not established:** *why* the split happens. The high cluster runs the higher bitrate
+(2546 kbps mean vs `path_only_gcc`'s 2079) and pays for it in loss (0.155 vs 0.107), so
+the plausible story is that half the seeds learn a split that survives real transport
+queueing and half learn one tuned to the mock's analytical queue. That is a hypothesis,
+and the cheapest test of it **fails to support it**.
+
+`split_entropy` and `active_paths` are already recorded per cell, so no new runs were
+needed. Mean split entropy (nats) of `learned`, per training seed, over the same 18 NS-3
+cells — transferring seeds in bold:
+
+| | `dyn-s1` | `dyn-s2` | **`dyn-s3`** | **`dyn-s4`** | `dyn-s5` | **`dyn-s6`** |
+|---|---|---|---|---|---|---|
+| NS-3 | 1.460 | 1.357 | **1.431** | **1.416** | 1.459 | **1.432** |
+| mock | 1.449 | 1.429 | **1.414** | **1.467** | 1.459 | **1.444** |
+
+`active_paths` is 4.87 for all six on NS-3 (4.75 on mock) — identical to three digits.
+**The two clusters are not separated by how concentrated the split is.** The three
+transferring seeds sit at 1.416–1.432, but so does nothing distinctive: the lowest
+entropy of all six (`dyn-s2`, 1.357) does *not* transfer, and the two highest (`dyn-s1`,
+`dyn-s5`) do not either. Aggregate concentration is a dead end, on both backends.
+
+So the difference is not *how much* the policies spread traffic but *where and when* they
+put it — which is a per-frame question the aggregates cannot reach. §7.3 asks it of the
+per-frame traces and answers it: the axis is **queueing delay, not loss**, so the
+"loss-tolerant split" hypothesis above is stated here only to be refuted below.
+
+
+### 7.3 D7 — the mechanism: the transferring seeds are the ones that keep the network out of queue
+
+Source: `scripts/split_forensics.py` over the per-frame `traces.learned` already stored in
+the 18 NS-3 cells of `runs/ab-ns3-6seed/` and the 18 mock cells of `runs/ab-mock-6seed/`
+(`runs/d7_split_forensics.json`). **No simulation was run** — this is a re-read of D4b's
+artifacts.
+
+Per training seed, mean over its three NS-3 eval cells. `srtt_alloc` is the
+delay-weighted allocation Σᵢ splitᵢ·srttᵢ (ms) — where the bytes actually go, priced by
+what that path costs at the time:
+
+| seed | `srtt_alloc` | mean path SRTT | ratio | NS-3 QoE | lat (ms) | transfers? |
+|---|---|---|---|---|---|---|
+| `dyn-s3` | **67.3** | 67.4 | 0.999 | **0.434** | 77.0 | **yes** |
+| `dyn-s6` | **67.8** | 71.0 | 0.955 | **0.426** | 79.0 | **yes** |
+| `dyn-s4` | **75.7** | 73.0 | 1.038 | **0.402** | 79.3 | **yes** |
+| `dyn-s5` | 78.3 | 73.6 | 1.064 | 0.273 | 92.7 | no |
+| `dyn-s2` | 79.8 | 77.1 | 1.035 | 0.289 | 92.8 | no |
+| `dyn-s1` | 82.4 | 76.7 | 1.074 | 0.262 | 97.4 | no |
+
+**`srtt_alloc` rank-separates the two clusters perfectly** — the three transferring seeds
+are the three lowest, the three non-transferring the three highest, no overlap. That is
+the strongest separation obtainable from six points: exact one-tailed permutation
+p = 1/20 = **0.050**. And it is not a weak monotone trend, it is nearly the whole story:
+**Pearson r(`srtt_alloc`, NS-3 QoE) = −0.918** across the six seeds, i.e. delay-weighted
+allocation accounts for ~84% of the between-seed QoE variance that §7.2 could not explain.
+
+**Two components, both pointing the same way.** `srtt_alloc` factors as (mean path SRTT) ×
+(ratio), separating *how congested the policy makes the network* from *how well it aims
+within it*:
+* **Mean path SRTT** — 70.5 ms for the transferring cluster vs 75.8 ms (p = 0.050). The
+  non-transferring seeds queue up *every* path, not just the ones they load. This is
+  self-inflicted: they run the higher bitrate (§7.2, 2546 kbps mean) into real transport.
+* **Ratio (weighted ÷ unweighted)** — 0.997 vs 1.058 (p = 0.100, 5 of 6 ranks clean).
+  Above 1.0 means the split puts *more* weight on paths that are slower than the current
+  average. The transferring cluster is delay-neutral-to-better; the other three actively
+  aim at the slow paths.
+
+**The loss hypothesis is refuted.** §7.2 guessed that the clusters differed in loss
+tolerance. Loss-weighted allocation Σᵢ splitᵢ·lossᵢ is **0.0137 vs 0.0162** — a 0.28 SD
+gap, i.e. nothing, and in the *opposite* direction to the QoE ordering for two of the six
+seeds. Split entropy, active-path count (§7.2) and split volatility (0.062 vs 0.068,
+0.33 SD) are all flat too. Of the six behavioural statistics measured, only the two
+delay-weighted ones separate.
+
+**And this is exactly why the mock cannot predict NS-3.** Running the identical analysis
+on the mock cells:
+
+| statistic | mock: transfers vs not | exact p | NS-3: exact p |
+|---|---|---|---|
+| `srtt_alloc` | 44.3 vs 45.4 | 0.45 | **0.050** |
+| mean path SRTT | 48.0 vs 48.5 | 0.25 | **0.050** |
+| ratio | 0.922 vs 0.935 | 0.45 | 0.100 |
+
+On the mock, mean path SRTT is 48 ms for all six seeds (range 47.5–49.4, **1.9 ms**); on
+NS-3 the same six policies span 67.4–77.1 (**9.7 ms**). The mock's analytical queue does
+not charge these policies differently for the queueing they cause, so the one variable
+that decides the NS-3 outcome is invisible in mock evaluation — and a mock ranking is
+therefore free to order the seeds any way noise happens to.
+
+> **This closes §7.2's open question and explains its headline.** ρ(mock, NS-3) = −0.086
+> is not a mysterious variance problem; it is the mock's queueing model. The discriminating
+> variable is delay-weighted allocation under real transport queueing, the mock compresses
+> that variable to a 1.9 ms band, and so mock rank carries no information about NS-3 rank.
+> The fix is a higher-fidelity queue model in the mock, not more mock seeds.
+
+**Limits, stated.** (1) n = 3 seeds per cluster; p = 0.050 is the floor for a 3/3 split
+and rests on the *perfect* rank separation, so one added seed that breaks it would drop
+the result to p ≈ 0.10 — this needs `dyn-s{7,8}` before it is load-bearing in a thesis
+chapter. (2) SRTT is partly endogenous (loading a path lengthens its queue), which is why
+it is decomposed rather than quoted alone — but the ratio term, the least endogenous of
+the three, is also the weakest (p = 0.100). (3) This is a behavioural correlation across
+six policies, not an intervention. It says the clusters differ in delay-weighted
+allocation and that this tracks QoE at r = −0.918; it does not prove that forcing a lower
+`srtt_alloc` would make `dyn-s1` transfer. The intervention that would (retrain with a
+delay-aware split prior, or raise `b_latency` and re-run D4b) is not run here.
+
 ---
 
 ## 8. Evidence status — what is and is not supported
 
 | Claim | Status |
 |---|---|
-| Hierarchical control beats every heuristic + both ablations on the dynamic scenario, in all three roles | **Supported** — 3 profiles × 3 eval seeds, ranking stable, margins 10.7–20.4% (§3). Each role is one training seed → D2b |
-| The scheduler matters more the stricter the delay budget | **Supported** (§3, `app_only` at 39/55/81%) |
-| Role profiles produce role-appropriate *behaviour* (latency/bitrate ordering) | **Supported** (§3) |
+| Hierarchical control beats every heuristic + both ablations on the dynamic scenario, in all three roles | **Supported at 3 training seeds** (§3.2, D2b) — +11.5 / +19.8 / +21.4% over the best pure heuristic (`webrtc`), +10.7 / +18.4 / +19.6% over the `path_only_gcc` ablation, against trainSD 0.018–0.023. `learned` first in 9/9, 9/9 and 8/9 cells. This is the load-bearing claim and it is the best-evidenced one |
+| The scheduler matters more the stricter the delay budget | **Supported at 3 training seeds** — `app_only` at 35 / 61 / 84% of `learned` as the deadline relaxes (§3.2; 39/55/81 at one seed, §3) |
+| Role profiles produce role-appropriate *behaviour* (latency/bitrate ordering) | **Supported** (§3); the conditioned policy reproduces the same ordering continuously rather than in three steps (§10.4.5) |
 | Role profiles produce role-*specific policies* (a role's own policy is the best one for it) | **Refuted** — at 3 training seeds and matched budget the diagonal wins 1 of 3 columns and loses 2, **every margin inside trainSD** (§10.4.1, D2b). Supersedes §3.1's single-seed "2 of 3" |
 | Domain randomization does not help here | **Supported on both axes** — nominal-env cost −0.027 (9/9, §4) *and* held-out cost −0.033 (9/9, §4.1, D6). The harsh held-out env is uninformative (both arms negative, ranking unstable, DR trainSD 0.445) and is not evidence either way |
 | The attention pool does not help here | **Supported** — n.s. in mean, trainSD 0.151 vs 0.013 (§5) |
-| A mock-trained policy transfers to NS-3 and still ranks first | **Single-seed** (§7) → D4, now runnable at 3×3 (~20 min) after the multi-cell NS-3 fix (`RUNBOOK.md` §scheduling) |
+| The permutation-equivariant (`scoring`) path head is what makes the system work under churn | **Supported, and it is the largest effect in this file** — +0.231 ±0.028 paired, 9/9 cells, vs the legacy `flat` MLP; with `flat` the headline claim is false (`learned` first in **0/9** cells, beaten by `webrtc` and `single`) (§12, W5) |
+| A mock-trained policy transfers to NS-3 and still ranks first | **Refuted at 6 training seeds** (§7.2, D4b; §7.1, D4) — `learned` tops 8/18 cells, −0.032 behind `path_only_gcc` against trainSD 0.081. **3 of 6** seeds transfer, in two clean clusters. §7's positive was one seed's best eval cell |
+| Mock QoE predicts which checkpoint will transfer to NS-3 | **Refuted** — Spearman ρ = **−0.086** over 6 seeds (Pearson 0.170); the best mock checkpoint is the worst on NS-3. Mock SD 0.008 vs NS-3 SD 0.081 (§7.2). Checkpoint selection must happen on the target backend |
+| The mock↔NS-3 decorrelation is explained, not just observed | **Supported** — the variable that decides NS-3 outcome is delay-weighted allocation (`srtt_alloc`), which rank-separates the two clusters perfectly on NS-3 (p = 0.050, r = −0.918 with QoE) and not at all on mock (p = 0.45). The mock compresses mean path SRTT to a 1.9 ms band where NS-3 spans 9.7 ms (§7.3, D7). n = 3/cluster |
+| The seed clusters differ in loss tolerance | **Refuted** — loss-weighted allocation 0.0137 vs 0.0162 (0.28 SD, wrong sign for 2 of 6). Split entropy, active paths and volatility are flat too; only the delay-weighted statistics separate (§7.3) |
+| `single` inverts on NS-3 (mock failure model is optimistic) | **Supported, strengthened** — −0.131 at 3×3, worst of eight, loss 0.407 (§7.1) |
+| Absolute QoE transfers mock→NS-3 | **Refuted** — 0.328 vs 0.628 (§7.1). Only ever claimed as a negative; it holds |
 | The static 3-path scenario can discriminate between reward models | **Refuted** — `single` is within trainSD of `learned` under *both* weight sets, and beats it under calibrated (§2) |
 | The G.1070-calibrated weights destabilise the ranking | **Not separable** on this scenario — provisional destabilises too (§2). Needs re-running on the dynamic scenario |
-| DroQ (critic LayerNorm + UTD) improves sample efficiency | **Unevidenced** — never ablated → D3 |
-| PER improves learning on rare churn/regime events | **Unevidenced** — never ablated → D3 |
+| DroQ (critic LayerNorm + UTD) improves sample efficiency | **Refuted at final performance, transient in the curve** — paired delta −0.005 ±0.010 n.s. at 100 episodes (§13, D3); ahead by +0.138 for episodes 0–10 only, gone by episode 25 (§13.1, D3b). Not tested at the recipe's intended UTD 10–20 |
+| PER improves learning on rare churn/regime events | **No effect measured** — ablated jointly with DroQ, not separably (§13). The combined arm is n.s. at every threshold above the first ~10 episodes |
 | PopArt helps or hurts | **Unevidenced** — never cleanly run (§6) |
 | The system learns on the NS-3 body (not just transfers to it) | **Unevidenced** — all 20 training runs are `backend=mock` → D5 |
 | Global-only intent conditioning leaves the softmax split bit-identical | **Refuted for the deployed architecture** — three independent premise violations, 2.7e-05 / 6.8e-04 / row-span 0.300 (§10.2). Holds **exactly** (3.8e-09) for a separable scorer, which is the form that ships |
-| One intent-conditioned policy replaces the three role specialists (T2) | **Supported, as parity** — global-only arm matches the D2b bar on 3/3 roles (+0.009 / −0.056 / +0.019, all inside trainSD); per-path arm on 2/3, presenter −0.048 at ~1.7σ (§10.4.2, W1). It does **not** beat the specialists |
-| Per-path intent conditioning outperforms global-only conditioning | **Refuted** — global scores equal-or-better QoE at all three roles and equal behavioural divergence (0.146 vs 0.157, inside trainSD 0.048) for 30 fewer input dims (§10.4.2, §10.4.3) |
+| One intent-conditioned policy replaces the three role specialists (T2) | **Supported, as parity, at 6 training seeds** — global-only arm matches the D2b bar on 3/3 roles (max \|Δ\| 0.042, all within 1σ); per-path arm on 2/3 with a persistent −0.048 on interactive (§10.4.2, §10.4.4). It does **not** beat the specialists, and "parity" here means *no difference detected*, not equivalence demonstrated |
+| The conditioned policy adapts across a *continuum* of intents, not just the 3 anchors | **Supported** — 17–24× the mechanical control's span on bitrate/VMAF, graded (max step 0.18–0.31), consistent trend direction across training seeds (§10.4.5, W3). Interior λ are in-distribution, so this is continuum generalization, **not** zero-shot |
+| Per-path intent conditioning outperforms global-only conditioning | **Refuted on every axis measured** — global scores equal-or-better QoE at all three roles at both 3 and 6 seeds (§10.4.2, §10.4.4), equal behavioural divergence (0.146 vs 0.157, inside trainSD, §10.4.3), and smoother interpolation (latency ρ 0.964 vs 0.409, §10.4.5) — for 30 fewer input dims |
 | A global-only conditioned policy is behaviourally degenerate | **Refuted empirically** — divergence 0.146 (predicted ≈0); only 29% of its logit perturbation is the common mode the softmax discards (predicted ~100%). A trained nonlinear encoder routes around the cancellation (§10.4.3, W2) |
 
 **Cross-cutting caveats.**
 
-1. **Training-seed coverage is uneven.** §2, §4, §5 and now §10.4 (D2b + W1 + W2) are
-   graded over three training seeds and report `trainSD`. **§3 and §3.1 are not** —
-   only `prof-*-s1` exists for each role, and one of those (`interactive`) had double
-   the training budget; §3.1 is superseded by §10.4.1. The ~10–20% role margins in §3
-   are comfortably outside the measured trainSD range (0.012–0.151) and stand; the ~1%
-   diagonal margins are not, and did not survive D2b.
-   **The trainSD floor is now the binding constraint on this chapter.** The intent arms
+1. **Training-seed coverage** is now complete for every claim the thesis makes: §2, §3.2,
+   §4, §4.1, §5, §7.1, §7.2, §10.4, §12 and §13 all grade over ≥3 training seeds
+   (§7.2 over six) and report `trainSD`.
+   §3, §3.1 and §7 are the surviving single-seed sections and are all marked superseded
+   in place. See §11 for what the retractions had in common.
+   **The trainSD floor is the binding constraint on this chapter.** The intent arms
    carry trainSD up to 0.087 (§10.4.2) against effects of order 0.02–0.05, so W1's
    parity result is a *failure to detect a difference*, not a demonstration of
-   equivalence. Distinguishing the two would need ~5–6 seeds per arm; at ~4.5 h per
-   3-seed batch that is affordable and is the highest-value remaining compute.
+   equivalence — and six seeds did not shrink it (§10.4.4). State that as a property of
+   the learner, not as a gap in the experiment.
 2. **UTD is 2, not 10.** `configs/dynamic.yaml` ships `updates_per_step: 2` (reduced
    in commit `9658894` for shorter runs). Every result here was produced at UTD 2, so
-   the DroQ recipe is barely exercised even where it is enabled.
+   the DroQ recipe is barely exercised even where it is enabled. §13 now shows this costs
+   nothing — turning the flags off entirely is n.s. — but it also means §13 is not a test
+   of DroQ as published.
 3. **One quality model.** `learned_vmaf` is false everywhere; the learned WebRTC
    QoS→VMAF surrogate axis is untested.
-4. **Mock-only training.** See §7 on how the mock's failure model differs.
+4. **Mock-only training.** See §7.1 on how the mock's failure model differs and §7.2 for
+   the sharper version: transfer to NS-3 is training-seed dependent (3 of 6), and mock QoE
+   is **uncorrelated** with NS-3 QoE across seeds (ρ = −0.086). Every mock number in this
+   file should be read as measuring the mock, with transfer an open question per claim.
 5. **Profiles use calibrated weights.** `interactive`/`presenter` ship `d_loss: 2.0`
    (the §2 calibrated value), not the `d = 1.0` in `REWARD_TUNING.md` §7's starter
    table. The §2 static ranking instability was *not* re-checked per profile — though
-   on the dynamic scenario the ranking is stable in all three (§3), which is the
+   on the dynamic scenario the ranking is stable in all three (§3.2), which is the
    relevant test.
 
 ---
 
 ## 9. Experiment queue
 
-Ordered by evidence gained per hour. **D1 and D2 are done** (2026-07-26); their
-results are folded into §2–§5 above and their commands kept below for reproduction.
-The queue was re-prioritised by what they showed.
+Ordered by evidence gained per hour. **D1, D2, D2b, D3, D3b, D4, D4b, D6, W5 and the
+whole W-series (W1–W3) are done**; their results are folded into §2–§5, §7.1, §7.2, §10,
+§7.3, §12 and §13 above and their commands kept below for reproduction. **D5 is the only
+originally-planned experiment still open** (and is running as of 2026-07-29); the one
+open addition is **D7b**, which D7 raised by landing at the minimum p its seed count
+allows.
 
-> **`docs/RUNBOOK.md` is the executable form of this section** — the outstanding
-> items (D2b → D3 → D6 → D4 → D5) as ordered, copy-pasteable commands with measured
-> wall-clock and the per-backend concurrency rules. This section says why each
-> experiment matters; the runbook says how to run it.
+> **`docs/RUNBOOK.md` is the executable form of this section.** This section says why
+> each experiment matters; the runbook says how to run it.
 
 | # | Experiment | Status | Cost | Buys |
 |---|---|---|---|---|
 | **D1** | Re-grade the four A/Bs over the 3 existing training seeds per arm | **done** → §2, §4, §5 | ~15 min, eval only | Done what it promised: §4 and §5 are now claims, and it overturned §2's stability reading. |
 | **D2** | Role-transfer matrix, 3×3 | **done** → §3.1 | ~10 min, eval only | 2 of 3 diagonals hold; the passive one does not. Cheap and decisive. |
-| **D2b** | **Retrain all three roles at a matched 100-episode budget × 3 seeds** | **next** | ~9 h train (3-up, `OMP_NUM_THREADS=4`) | The headline result (§3) and the whole of §3.1 rest on one training seed per role, one of which had double the budget. This puts a `trainSD` on the thesis's main claim and de-confounds the matrix. Highest value on the board. |
-| **D3** | **DroQ/PER ablation**: `configs/dynamic_plain.yaml` × 3 seeds, A/B vs `dyn-s*` | open | ~13 h train (~5 h 3-up) | Removes the repo's biggest unevidenced claim. Consider a UTD-10 arm too, since UTD 2 barely exercises the mechanism (§8.2). |
-| **D4** | NS-3 evaluation over 3 seeds with `--ablation` | open | eval only | Makes §7 citable. |
+| **D2b** | Retrain all three roles at a matched 100-episode budget × 3 seeds | **done** → §3.2, §10.4.1 | ~9 h train | Delivered both ways: it **confirmed** the headline (§3.2, margins within a point of the single-seed figures) and **overturned** role specialization (§10.4.1). Also re-derived the T2 bar used by W1. |
+| **D3** | **DroQ/PER ablation**: `configs/dynamic_plain.yaml` × 3 seeds, A/B vs `dyn-s*` | **done** → §13 | ~4.5 h train (3-up) + 15 min | Delivered a clean negative: −0.005 ±0.010, n.s. Both knobs are on in every headline result and no headline result depends on them. A UTD-10 arm is still untested (caveat 2). |
+| **D3b** | Learning-curve read of the same two arms from `stats.json` | **done** → §13.1 | **free** (no new runs) | The sample-efficiency claim proper, which D3's endpoint comparison cannot see. Answer: a +0.138 advantage over episodes 0–10 that is gone by episode 25. |
+| **W5** | **Architecture ablation**: `configs/dynamic_flat.yaml` × 3 seeds, A/B vs `dyn-s*` | **done** → §12 | ~4.5 h train (3-up) + 15 min | The best return of any experiment in this table: +0.231 ±0.028 paired, 9/9, and with the flat head `learned` wins **0/9** cells. Turned the architecture from an unevidenced design choice into the chapter's largest measured effect. |
+| **D4b** | Re-grade D4 with 6 training seeds (`dyn-s{1..6}`) | **done** → §7.2 | ~4.5 h train + ~40 min NS-3 | Settled it: **3 of 6** transfer, in two clean clusters — "roughly half", not "one lucky run". Then over-delivered by exposing ρ = −0.086 between mock and NS-3 rank, which is a stronger result than the one it was run to check. |
+| **D7** | **Why the 3–3 split?** Trace-level forensics over the existing 18 NS-3 + 18 mock cells (`scripts/split_forensics.py`) | **done** → §7.3 | **free** (no new runs) | Delivered the mechanism and refuted the hypothesis it was written to test. Delay-weighted allocation separates the clusters perfectly on NS-3 (p = 0.050, r = −0.918 with QoE) and not at all on mock; loss-weighted allocation does nothing. Explains §7.2's ρ = −0.086 as a property of the mock's queue model. |
+| **D7b** | Two more seeds (`dyn-s{7,8}`): train on mock, grade on NS-3, re-run `split_forensics` | open | ~9 h train (2-up) + ~15 min NS-3 | §7.3's p = 0.050 is the floor for a 3/3 split and rests on *perfect* rank separation; one seed breaking it drops the result to p ≈ 0.10. Two seeds is what makes the chapter's mechanism claim robust rather than suggestive. Also extends §7.2's cluster count from 6 to 8. |
+| **D4** | NS-3 evaluation over 3 seeds with `--ablation` | **done** → §7.1 | ~20 min eval (sequential, one process per cell) | Did not make §7 citable — it **refuted** it. `learned` tops 4/9 cells; transfer is training-seed dependent. |
 | **D5** | **NS-3-native training** | open | **~4 h/run, same as mock** (measured, see below) | Answers whether the policy *learns* on the realistic body. Much cheaper than assumed — but NS-3 runs cannot be parallelized. |
-| **D6** | **DR on held-out envs** — grade `dyn-dr-s*` vs `dyn-s*` on `configs/dynamic_ood_{harsh,mild}.yaml` | open | ~30 min, eval only | §4 measured DR's cost, not its benefit: `randomize` never applies at evaluation time, so DR has only ever been graded on its nominal env. This is the test the feature is actually for, and it is the difference between "DR is negative" and "DR is a bad trade *here*". Configs exist and are guarded by a test. |
+| **D6** | DR on held-out envs — grade `dyn-dr-s*` vs `dyn-s*` on `configs/dynamic_ood_{harsh,mild}.yaml` | **done** → §4.1 | ~30 min, eval only | §4 measured DR's cost, not its benefit: `randomize` never applies at evaluation time, so DR has only ever been graded on its nominal env. This is the test the feature is actually for, and it is the difference between "DR is negative" and "DR is a bad trade *here*". Configs exist and are guarded by a test. |
 
 **NS-3 wall-clock, measured 2026-07-26** (the D5 unknown, now closed). A 5-episode
 `dynamic.yaml` training run: **NS-3 441 s vs mock 436 s** — ~1 s/episode of overhead,
@@ -431,6 +732,44 @@ this means threading a `segName` through `Ns3DataPlane` *and* adding a matching 
 CLI arg — new code on both sides of the bridge, not currently written.)
 
 ### Commands
+
+**D3 / D4b / W5** — the three experiments added 2026-07-28:
+
+```bash
+# W5 (S12) -- scoring vs flat path head. Same env, different policy network.
+uv run python scripts/ab_eval.py --config configs/dynamic.yaml --backend mock \
+    --app    runs/dyn-s{1,2,3}/app.pth   --path   runs/dyn-s{1,2,3}/path.pth \
+    --label-a scoring \
+    --app-b  runs/flat-s{1,2,3}/app.pth  --path-b runs/flat-s{1,2,3}/path.pth \
+    --label-b flat --seeds 1000 2000 3000 --out runs/ab-w5-arch
+
+# D3 (S13) -- DroQ+PER vs off. The two arms need DIFFERENT configs: a checkpoint
+# only loads into the critic shape it was trained with (LayerNorm changes it), so
+# --config-b is required. ab_eval refuses if the two configs differ in anything
+# environment-side, which is what keeps the paired delta meaningful.
+uv run python scripts/ab_eval.py --backend mock \
+    --config   configs/dynamic.yaml       --config-b configs/dynamic_plain.yaml \
+    --app      runs/dyn-s{1,2,3}/app.pth  --path     runs/dyn-s{1,2,3}/path.pth \
+    --label-a  droq_per \
+    --app-b    runs/plain-s{1,2,3}/app.pth --path-b  runs/plain-s{1,2,3}/path.pth \
+    --label-b  plain --seeds 1000 2000 3000 --out runs/ab-d3-flags
+
+# D4b (S7.2) -- six seeds on NS-3, then the SAME six on mock. Both grades are
+# needed: the pair is what yields the rank correlation, and it is the correlation
+# (not either column alone) that is the finding.
+uv run python scripts/ab_eval.py --config configs/dynamic.yaml --backend ns3 \
+    --app runs/dyn-s{1,2,3,4,5,6}/app.pth --path runs/dyn-s{1,2,3,4,5,6}/path.pth \
+    --seeds 1000 2000 3000 --episodes 5 --out runs/ab-ns3-6seed
+uv run python scripts/ab_eval.py --config configs/dynamic.yaml --backend mock \
+    --app runs/dyn-s{1,2,3,4,5,6}/app.pth --path runs/dyn-s{1,2,3,4,5,6}/path.pth \
+    --seeds 1000 2000 3000 --episodes 5 --label-a mock6 --out runs/ab-mock-6seed
+```
+
+**D7** — free, and safe to run beside an NS-3 job (it only reads JSON):
+
+```bash
+uv run python scripts/split_forensics.py --json runs/d7_split_forensics.json
+```
 
 **D1** — the four comparisons over all three training seeds per arm. `trainSD` and
 the paired delta are what to read:
@@ -725,6 +1064,80 @@ nonlinearity, and the softmax's shift-invariance stops being a constraint at all
 > (+0.011, inside trainSD), and scored *worse* on QoE at two of three roles. The
 > architectural argument for it is now a statement about guarantees, not performance.
 
+#### 10.4.4 W1 at six training seeds — the parity result holds
+
+Sources: `runs/ab-intent6-{pp,gl}-{profile}/ab_summary.json` (6 training checkpoints ×
+3 eval seeds per cell). Same bar as §10.4.1 (still 3-seed).
+
+| eval role | bar [trainSD] | per-path @6 [trainSD] | Δ | global @6 [trainSD] | Δ |
+|---|---|---|---|---|---|
+| interactive | 0.6352 [0.019] | 0.5872 [0.028] | **−0.0480** (−1.4σ) | 0.6394 [0.041] | +0.0042 (+0.1σ) |
+| presenter | 0.7348 [0.021] | 0.7068 [0.030] | −0.0280 (−0.8σ) | 0.6926 [0.057] | −0.0422 (−0.7σ) |
+| passive | 0.8182 [0.017] | 0.8162 [0.035] | −0.0020 (−0.1σ) | 0.8228 [0.059] | +0.0046 (+0.1σ) |
+
+**Doubling the training seeds did not change the verdict.** The global arm is at parity
+on all three roles (max |Δ| 0.042, all inside 1σ); the per-path arm is at parity on
+passive and presenter and carries a persistent −0.048 on interactive that still does
+not clear noise (−1.4σ).
+
+Two things are worth stating precisely, because they cut in opposite directions:
+
+* **The per-path deficit is consistent, not random.** It was −0.041 / −0.048 / −0.008 at
+  three seeds and −0.048 / −0.028 / −0.002 at six. The sign is negative in all six
+  cells across both seed counts. A consistent sub-threshold effect is what an
+  underpowered test looks like when there *is* a real effect — it is weak evidence
+  that per-path conditioning genuinely costs a little, not evidence of no effect.
+* **More seeds did not shrink trainSD.** The global arm's spread went *up*
+  (0.041/0.057/0.059 at six vs 0.062/0.087/0.055 at three — noisy in both directions,
+  not converging). This arm's run-to-run variance is a property of the learner on this
+  scenario, not a sampling artifact that more seeds will average away. Six seeds buys a
+  better *estimate* of the mean; it does not make the learner more reliable, and the
+  chapter should say the latter out loud.
+
+#### 10.4.5 W3 — intent interpolation is smooth and graded, and the control ratio matters
+
+Sources: `runs/sweep-intent-{pp,gl}/intent_sweep.json`. λ from `interactive` (0) to
+`passive` (1) in 11 steps plus λ = −0.2 / 1.2, 3 training seeds, eval seed 1000,
+5 episodes. `adapt ×` = learned span / `webrtc` control span, run through the same
+rollouts — the de-confounded statistic, because the intent carries `deadline_ms` and so
+moves the raw metrics for a policy that ignores it entirely.
+
+| metric | pp ρ | pp adapt × | gl ρ | gl adapt × | control ρ |
+|---|---|---|---|---|---|
+| `latency_ms` | 0.409 | 69.3 | **0.964** | 40.1 | −0.500 |
+| `bitrate_kbps` | 0.736 | 22.1 | **0.800** | 23.9 | 0.500 |
+| `vmaf` | 0.745 | 16.9 | 0.709 | 18.3 | 0.500 |
+| `qoe` | 0.973 | 1.85 | 0.964 | 1.73 | 1.000 |
+
+**Both arms adapt, by 17–24× the mechanical control on bitrate and quality**, with
+`max_step_fraction` 0.18–0.31 (no single λ step carries the trend — it is graded, not a
+switch). Bitrate rises from ~2500 → ~3440 kbps (pp) and ~2890 → ~3830 (gl) across the
+sweep. This is the cleanest behavioural evidence in the chapter that the intent input is
+actually used.
+
+**The global arm interpolates better**, continuing §10.4.3's and §10.4.4's pattern:
+latency ρ 0.964 vs 0.409. The per-path latency curve is non-monotone — it climbs
+54→92 ms by λ=0.5, then falls back to 64 ms by λ=0.9 — whereas the global arm's rises
+monotonically 50→73 ms. Per-path conditioning has now scored equal-or-worse on QoE
+(§10.4.2, §10.4.4), divergence (§10.4.3) and interpolation smoothness.
+
+**Extrapolation fails asymmetrically.** At λ=1.2 (deadline 924 ms) both arms hold QoE
+(0.821 / 0.828) but latency jumps to ~163 ms. At λ=−0.2 (deadline 56 ms) both collapse
+(QoE 0.155 / 0.172, bitrate down to ~1600–1770 kbps). Read plainly: the policies
+generalize outward toward *looser* intents and not toward *stricter* ones — which is
+the expected direction, since λ<0 asks for a deadline below anything the network can
+deliver, not merely an unseen one.
+
+**Scope, stated.** `meta.interior_regime` records it in the artifact: with
+`continuous: true, anchor_frac: 0.5`, training *sampled* the interior continuously, so
+interior λ are **in-distribution**. This licenses *"the policy generalizes across a
+continuum of intents rather than memorizing three operating points"* — a real claim,
+and the one to make. It does **not** license a zero-shot claim about the interior; only
+λ = −0.2 and 1.2 are genuinely unseen, and one of those two fails. `trend_stability`
+carries per-training-seed Spearman with trainSD (e.g. pp `bitrate_kbps` ρ = 0.48 / 1.00
+/ 0.75, trainSD 0.259) — the trend direction is consistent across seeds, its steepness
+is not.
+
 ### 10.5 Still not measured
 
 | Claim | Status |
@@ -733,3 +1146,149 @@ nonlinearity, and the softmax's shift-invariance stops being a constraint at all
 | The T2 bar (0.6361 / 0.7355 / 0.8276) | **Superseded** — re-derived from D2b as 0.6352 / 0.7348 / 0.8182 (§10.4.1). Quote the new one. |
 | `learned` still ranks first per-cell on NS-3 at 3 seeds (D4) | **In progress** — `runs/ab-ns3-1seed` is a 1-cell timing probe; the 3×3 grid is ~20 min (`RUNBOOK.md` step 4). Requires the multi-cell NS-3 fix below. |
 | Whether the pp-vs-gl QoE gap is the Variant A normalizer leak (§10.3) | **Not measured** — `obs_norm: fixed` is implemented and tested but no arm has been trained with it. This is the natural follow-up to §10.4.2's presenter shortfall, ~4.5 h for 3 seeds. |
+
+## 11. The single-seed artifact — a finding, not four corrections
+
+This file has now retracted or narrowed **four** results that looked clean when read
+from one training run and did not survive three. They are listed together here because
+the pattern is more informative than any of them individually, and because it is the
+one contribution of this chapter that generalizes beyond multipath scheduling.
+
+| § | Claim as first reported (1 training seed) | What 3 seeds showed |
+|---|---|---|
+| §2 | Provisional reward is STABLE; `learned` 0.7188 > `single` 0.6906 | UNSTABLE; `single` wins all of `default-s3`. Margin +0.0092 vs trainSD 0.0169 |
+| §3.1 | Role specialization holds in 2 of 3 columns | Diagonal wins 1 of 3; **every** margin inside trainSD (§10.4.1) |
+| §7 | Mock-trained policy ranks **first** on NS-3 | First in 4/9 cells; tied with `path_only_gcc` (§7.1) |
+| §10.2 | Global-only conditioning leaves the split bit-identical (predicted) | Divergence 0.146, only 29% common-mode (§10.4.3) |
+
+**Two of the four were not merely optimistic — they were the most favourable cell
+available.** §2's `default-s1` was the best of three draws. §7's reported cell is
+`seed-1000-t0`, which is `dyn-s1`'s best eval seed by a wide margin (0.388 vs 0.189 and
+0.208) *and* one of only four cells out of nine where `learned` ranks first. Neither was
+cherry-picked deliberately; both are what you get when you run one configuration, look
+at the number, and write it down.
+
+**The mechanism.** Evaluation-seed error bars and training-seed spread measure different
+things, and on this problem they differ by an order of magnitude. Measured `trainSD`
+ranges 0.012–0.151 across the arms in this file; the ±95% intervals over evaluation
+seeds are routinely ±0.001–0.01 for fixed baselines. A result reported with the second
+and not the first will look significant at roughly ten times its true resolution. Every
+claim above that broke, broke inside that gap.
+
+**The recommendation, stated for the chapter.** Report the spread over *training* runs,
+not only over evaluation episodes; a policy is a draw from a learner, and the learner is
+the thing under test. `scripts/ab_eval.py` makes this the default path — pass one
+checkpoint per training seed and the `trainSD` column appears — precisely because the
+first generation of results in this file was produced without it.
+
+**The uncomfortable corollary, which should also be stated.** Doubling from three to six
+training seeds (§10.4.4) improved the *estimates* and did not reduce the *spread*: the
+global-only arm's trainSD moved 0.062/0.087/0.055 → 0.041/0.057/0.059, i.e. noisily and
+in both directions. More seeds buy resolution, not reliability. On this problem the
+learner is genuinely inconsistent run to run, and §7.1 shows what that costs where it
+matters most — one training run of three keeps its first-place ranking when moved to the
+realistic transport stack, and two do not. That is a finding about deep RL on
+non-stationary networks, not a defect in the measurement.
+
+Since this section was written, D4b (§7.2) added the sharpest instance yet — and it is a
+different failure from the four in the table above. Those were *insufficient sampling*:
+one seed reported where three would have told a different story, fixable by sampling
+more. §7.2 is not fixable that way. Over six seeds the mock's own spread is 0.008 and
+the mock↔NS-3 rank correlation is **−0.086**, so no amount of mock evaluation identifies
+which checkpoint transfers. The lesson upgrades accordingly: seeds must be sampled *and
+graded on the backend the claim is about*.
+
+---
+
+## 12. W5 — the dynamic-input (`scoring`) path head is load-bearing
+
+Source: `runs/ab-w5-arch/ab_summary.json` — `runs/flat-s{1,2,3}`
+(`configs/dynamic_flat.yaml`) vs `runs/dyn-s{1,2,3}` (`configs/dynamic.yaml`), 3 training
+seeds × 3 eval seeds, 5 episodes, mock. The two configs are field-identical except
+`path_arch` (verified by config-object diff), so this isolates the permutation-equivariant
+scoring head against the legacy fixed-dim flat MLP on the dynamic 6-path scenario.
+
+| arm | `learned` QoE | ±95% | trainSD | ranking verdict |
+|---|---|---|---|---|
+| `scoring` (`dyn-s*`) | **0.6168** | 0.008 | 0.013 | **STABLE** — `learned` first in 9/9 cells |
+| `flat` (`flat-s*`) | 0.3858 | 0.023 | 0.037 | **UNSTABLE** — `learned` first in **0/9** cells |
+
+Paired per-cell delta (scoring − flat): **+0.2310 ±0.0285, positive in 9/9 cells** — an
+order of magnitude larger than trainSD and the largest effect measured anywhere in this
+file. The `path_only_gcc` ablation moves by even more (+0.4006 ±0.0392, 9/9), which is
+the cleaner reading of the mechanism: that ablation *is* the path head with a fixed GCC
+app policy, so it isolates the scheduler.
+
+**The flat arm does not merely score lower — it stops winning.** At 0.3858 it is beaten
+by `webrtc` (0.5472) and by `single` (0.3953) in every one of the nine cells. With the
+flat head, the headline claim of this chapter is false.
+
+> **New supported claim.** The dynamic-input architecture is not a convenience for
+> handling a variable path count; it is what makes the system work at all on the dynamic
+> scenario. Flat: −0.231 QoE, first place in 0/9 cells.
+
+Two honest limits on it:
+* **This is the architecture's home turf.** `dynamic.yaml` has churn, so the active path
+  set changes within an episode and the flat MLP must encode a varying-cardinality set
+  into fixed slots. The result says the scoring head is necessary *under churn* — it is
+  not evidence about the static scenarios of §2.
+* The flat arm's own trainSD (0.037) is ~3× the scoring arm's, so part of the gap is that
+  the flat learner is also less consistent, not only worse on average. With 3 seeds these
+  are not separable.
+
+---
+
+## 13. D3 — DroQ + PER ablation: **no measurable effect**
+
+Source: `runs/ab-d3-flags/ab_summary.json` — `runs/dyn-s{1,2,3}` (`dynamic.yaml`:
+`critic_layernorm: true`, `prioritized: true`, `updates_per_step: 2`) vs
+`runs/plain-s{1,2,3}` (`dynamic_plain.yaml`: all three off / UTD 1). Env halves of the two
+configs are identical — enforced by `ab_eval.py`'s `--config-b` guard, added for this
+experiment (a checkpoint only loads into the critic shape it was trained with, so the two
+arms genuinely need different configs and the guard is what keeps the comparison
+like-for-like).
+
+| arm | `learned` QoE | ±95% | trainSD | per-seed | kbps | lat (ms) | ranking |
+|---|---|---|---|---|---|---|---|
+| `droq_per` (`dyn-s*`) | 0.6168 | 0.008 | 0.013 | 0.628 / 0.603 / 0.620 | 3016 | 52.0 | STABLE, 9/9 |
+| `plain` (`plain-s*`) | 0.6115 | 0.011 | 0.014 | 0.608 / 0.599 / 0.627 | 3417 | 60.4 | STABLE, 9/9 |
+
+Paired delta (plain − droq_per): **−0.005 ±0.010, not significant**, 2/9 cells positive.
+Both arms rank `learned` first in every cell. The two per-seed triples interleave
+(0.599 < 0.603 < 0.608 < 0.620 < 0.627 < 0.628) — three seeds from each arm, in
+alternating order, which is what "no effect" looks like.
+
+> **Closes the repo's two biggest unevidenced claims, negatively.** Neither DroQ's critic
+> LayerNorm nor PER changes final performance on this scenario at this budget. They are
+> enabled in every headline result and, on this evidence, none of those results depends
+> on them. `plain` also does it at half the update cost (UTD 1 vs 2), so the flags are a
+> ~2× compute cost for a null effect.
+
+### 13.1 D3b — the sample-efficiency claim proper, from the training curves
+
+DroQ and PER are *sample-efficiency* mechanisms, and §13 measures *final* performance at
+100 episodes, by which point both arms have converged. The efficiency claim is testable at
+zero extra compute from the existing `runs/{dyn,plain}-s*/stats.json`. Mean
+`path_reward_mean` over episode windows, 3 seeds per arm (SD across seeds in parens):
+
+| episodes | `droq_per` | `plain` | delta |
+|---|---|---|---|
+| 0–10 | **+0.229** (0.065) | +0.091 (0.114) | **+0.138** |
+| 10–25 | +0.591 (0.058) | **+0.684** (0.033) | −0.093 |
+| 25–50 | +0.673 (0.013) | +0.684 (0.009) | −0.011 |
+| 50–75 | **+0.743** (0.010) | +0.721 (0.008) | +0.022 |
+| 75–100 | +0.735 (0.008) | +0.717 (0.028) | +0.018 |
+
+Episodes to reach a 3-episode mean of 0.4: `droq_per` **4–6**, `plain` 6–7. At 0.5:
+9/4/7 vs 7/7/7. At 0.55: 9/16/7 vs 8/11/9.
+
+**A real but transient early advantage that does not become a sample-efficiency win.**
+The flags are clearly ahead for the first ~10 episodes and reach the 0.4 threshold 1–3
+episodes sooner; by episode 10–25 `plain` is ahead, and at every threshold above 0.4 the
+two are interleaved. Note the 0–10 gap (+0.138) is barely larger than `plain`'s own
+across-seed SD there (0.114), so even the early advantage rests on 3 seeds.
+
+Two caveats on this table specifically: it is *training* reward, not evaluated QoE, so it
+includes exploration noise and is not directly comparable to the QoE numbers elsewhere in
+this file; and per caveat 2, at UTD 2 the DroQ recipe is barely exercised, so none of this
+is a test of DroQ at its intended UTD 10–20.
