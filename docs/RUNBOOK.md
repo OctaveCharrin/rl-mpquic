@@ -5,6 +5,11 @@ evidence per hour. The commands that produced the *completed* 2026-07-24…26 ba
 kept in the appendix at the end of this file, since `RESULTS.md` §1 cites them as the
 provenance of every result.
 
+> **Steps 1–4 are done** (see `RESULTS.md` §3.2, §13, §4.1, §7.1). **Step 5 (D5) ran but
+> is 2 of 3 seeds** — `runs/ns3train-s3` was interrupted at episode 14. A later batch
+> (**Appendix B**, 2026-07-31) added the path-count study, the `obs_norm: fixed` arm, W3
+> at six seeds and the W4 regime map; its commands are at the end of this file.
+
 Run from the repo root. Each step is self-contained; you can stop between steps.
 After each step, `docs/RESULTS.md` names the section its result belongs in.
 
@@ -293,7 +298,7 @@ state — never having trained on NS-3 — is not.
 
 ---
 
-## Appendix — the completed 2026-07-24…26 batch (historical)
+## Appendix A — the completed 2026-07-24…26 batch (historical)
 
 The commands that produced every result in `docs/RESULTS.md`, kept verbatim because
 §1 of that file cites them as provenance. **Do not re-run these** — the outputs are on
@@ -381,3 +386,178 @@ Batch notes worth keeping: a real A/B needs ≥2–3 seeds per config; compare m
 is fair for architecture ablations but not for reward ablations; and each checkpoint
 self-tags its arch, so evaluation auto-detects `flat`/`scoring`/`scoring_attn` —
 PopArt is the exception and needs a PopArt config to rebuild matching critic heads.
+
+---
+
+## Appendix B — the 2026-07-31 batch (path count, `obs_norm`, W3@6, W4)
+
+Executed 2026-07-30 23:35 → 2026-07-31 03:29. Results in `RESULTS.md` §14 (path count),
+§15 (`obs_norm: fixed`), §10.4.6 (W3 at six seeds) and §16 (the regime map).
+
+**Measurement hygiene that mattered.** §14's decision-time numbers are wall-clock and the
+box is shared: an earlier pass had to be discarded because monitoring commands ran during
+three of the twelve sweep points, inflating their p99 by 4–13×. QoE is deterministic per
+seed (verified: the re-run reproduced all eight policies to 0.000e+00), so **only the
+timings are at risk** — but if you re-run this, keep the box idle, or read only the
+micro-benchmark.
+
+```bash
+# --- A. Path-count scaling (~50 min quiet + 6 min bench, eval only) ---------
+uv run python scripts/make_pathcount_configs.py       # -> configs/pathcount/*.yaml
+for mode in fixed_total fixed_perpath; do
+  for n in 02 03 04 06 08 12; do
+    uv run python scripts/ab_eval.py \
+      --config configs/pathcount/${mode}_n${n}.yaml --backend mock \
+      --app  runs/dyn-s{1,2,3}/app.pth --path runs/dyn-s{1,2,3}/path.pth \
+      --seeds 1000 2000 3000 --episodes 5 --label-a learned \
+      --out runs/pc-${mode}-n${n}
+  done
+done
+# Isolated decision-time benchmark -- RUN ON A QUIET BOX.
+uv run python scripts/decision_time_bench.py \
+    --path runs/dyn-s{1,2,3}/path.pth --out runs/pc-decision-bench.json
+uv run python scripts/pathcount_report.py            # -> runs/pc-report.json + tables
+uv run --extra viz python scripts/thesis_figures.py pathcount
+uv run --extra viz python scripts/thesis_figures.py pathcount --mode fixed_perpath \
+    --out ~/thesis-report/figures/p2eval_pathcount_perpath.png
+
+# --- C. obs_norm: fixed (3 h 07 train 3-up + 13 min grade) ------------------
+for s in 1 2 3; do
+  OMP_NUM_THREADS=4 uv run python train.py --config configs/dynamic_intent_fixednorm.yaml \
+      --backend mock --episodes 100 --seed "$s" \
+      --out-dir "runs/intent-fx-s$s" > "runs/intent-fx-s$s.log" 2>&1 &
+done
+wait
+# The two arms need different configs: each side must be evaluated under the
+# normalizer it was TRAINED with. ab_eval's env guard exempts intent.obs_norm
+# for exactly this reason (_ENV_FIELD_EXEMPT) -- it feeds only the observation.
+for prof in interactive presenter passive; do
+  uv run python scripts/ab_eval.py \
+      --config   configs/dynamic_intent.yaml \
+      --config-b configs/dynamic_intent_fixednorm.yaml \
+      --profile "$prof" --backend mock --seeds 1000 2000 3000 --episodes 5 \
+      --app   runs/intent-pp-s{1,2,3}/app.pth --path   runs/intent-pp-s{1,2,3}/path.pth \
+      --app-b runs/intent-fx-s{1,2,3}/app.pth --path-b runs/intent-fx-s{1,2,3}/path.pth \
+      --label-a perpath_profilenorm --label-b perpath_fixednorm \
+      --out "runs/ab-intentfx-$prof"
+done
+# Divergence, 2x2 over arm x probe mode. Under obs_norm: fixed the two modes must
+# coincide exactly; under `profile` they must not. That IS the leak measurement.
+uv run python scripts/intent_probe.py --config configs/dynamic_intent_fixednorm.yaml \
+    --path runs/intent-fx-s{1,2,3}/path.pth --app runs/intent-fx-s{1,2,3}/app.pth \
+    --label perpath_fixednorm --out runs/probe-intent-fx
+uv run python scripts/intent_probe.py --config configs/dynamic_intent_fixednorm.yaml --rebuild \
+    --path runs/intent-fx-s{1,2,3}/path.pth --app runs/intent-fx-s{1,2,3}/app.pth \
+    --label perpath_fixednorm_rebuild --out runs/probe-intent-fx-rebuild
+uv run python scripts/intent_probe.py --config configs/dynamic_intent.yaml --rebuild \
+    --path runs/intent-pp-s{1,2,3}/path.pth --app runs/intent-pp-s{1,2,3}/app.pth \
+    --label perpath_profilenorm_rebuild --out runs/probe-intent-pp-rebuild
+
+# --- W3 at six training seeds (~12 min, eval only) -------------------------
+uv run python scripts/intent_sweep.py --config configs/dynamic_intent.yaml \
+    --app runs/intent-pp-s{1,2,3,4,5,6}/app.pth \
+    --path runs/intent-pp-s{1,2,3,4,5,6}/path.pth --out runs/sweep6-intent-pp
+uv run python scripts/intent_sweep.py --config configs/dynamic_intent_glob.yaml \
+    --app runs/intent-gl-s{1,2,3,4,5,6}/app.pth \
+    --path runs/intent-gl-s{1,2,3,4,5,6}/path.pth --out runs/sweep6-intent-gl
+uv run --extra viz python scripts/thesis_figures.py intent-sweep \
+    --pp runs/sweep6-intent-pp/intent_sweep.json --gl runs/sweep6-intent-gl/intent_sweep.json
+
+# --- W4. Regime x intent map (~1 h, eval only) -----------------------------
+# NOTE: the generated configs live FLAT in configs/, not a subdirectory --
+# `--profile` resolves configs/profiles/<name>.yaml relative to the config's own
+# directory, so a nested config cannot be graded per role.
+uv run python scripts/make_regime_configs.py         # -> configs/regime_r*.yaml
+for row in r0_mild r1_mildnom r2_nominal r3_nomharsh r4_harsh; do
+  for prof in interactive presenter passive; do
+    OMP_NUM_THREADS=4 uv run python scripts/ab_eval.py \
+      --config "configs/regime_${row}.yaml" --profile "$prof" --backend mock \
+      --app  runs/prof2-${prof}-s{1,2,3}/app.pth \
+      --path runs/prof2-${prof}-s{1,2,3}/path.pth \
+      --seeds 1000 2000 3000 --episodes 5 --label-a "$prof" \
+      --out "runs/w4-${row}-${prof}"
+  done
+done
+uv run --extra viz python scripts/thesis_figures.py regime-map
+
+# --- The other Chapter 5 figures (no new runs) -----------------------------
+uv run --extra viz python scripts/thesis_figures.py qoe-bars
+uv run --extra viz python scripts/thesis_figures.py training-curves
+uv run --extra viz python evaluation/generate_figures.py \
+    runs/ab-prof2-evinteractive-trinteractive/interactive/seed-1000-t1
+cp runs/ab-prof2-evinteractive-trinteractive/interactive/seed-1000-t1/figures/\
+figure4_decision_time.png ~/thesis-report/figures/p2eval_decision_time.png
+```
+
+## §17 — the five evaluation-only closures
+
+All read artifacts already on disk except the parity check, which runs the NS-3 self-test.
+Safe to run in any order; none needs a GPU or a training run.
+
+```bash
+# 17.1 reallocation: is the churn-reallocation claim a measurement? -> runs/reallocation.json
+uv run python scripts/reallocation_check.py
+
+# 17.2 permutation equivariance, 36k trials on trained nets -> runs/perm-equivariance.json
+uv run python scripts/perm_equivariance.py \
+    --path runs/dyn-s{1,2,3}/path.pth --app runs/dyn-s{1,2,3}/app.pth
+
+# 17.3 mock <-> NS-3 parity, with the per-mechanism decomposition (needs a built NS-3)
+uv run python scripts/parity_check.py --config configs/dynamic.yaml --mechanisms
+
+# 17.4 minimum detectable effect behind the conditioning null -> runs/mde.json
+uv run python scripts/mde.py
+
+# 17.5 mid-call intent switch. ONE DIRECTION PER INVOCATION: `--spec-*` is the
+#      specialist for the PRE-switch intent and `--oracle-*` for the POST-switch
+#      one, so they swap when the direction reverses.
+uv run python scripts/intent_switch.py --config configs/dynamic_intent_glob.yaml \
+    --from-anchor interactive --to-anchor passive \
+    --cond-app runs/intent-gl-s{1,2,3}/app.pth --cond-path runs/intent-gl-s{1,2,3}/path.pth \
+    --spec-app runs/prof2-interactive-s{1,2,3}/app.pth \
+    --spec-path runs/prof2-interactive-s{1,2,3}/path.pth \
+    --oracle-app runs/prof2-passive-s{1,2,3}/app.pth \
+    --oracle-path runs/prof2-passive-s{1,2,3}/path.pth \
+    --out runs/intent-switch-i2p.json
+uv run python scripts/intent_switch.py --config configs/dynamic_intent_glob.yaml \
+    --from-anchor passive --to-anchor interactive \
+    --cond-app runs/intent-gl-s{1,2,3}/app.pth --cond-path runs/intent-gl-s{1,2,3}/path.pth \
+    --spec-app runs/prof2-passive-s{1,2,3}/app.pth \
+    --spec-path runs/prof2-passive-s{1,2,3}/path.pth \
+    --oracle-app runs/prof2-interactive-s{1,2,3}/app.pth \
+    --oracle-path runs/prof2-interactive-s{1,2,3}/path.pth \
+    --out runs/intent-switch-p2i.json
+uv run --extra viz python scripts/thesis_figures.py intent-switch
+```
+
+## §18 — minRTT in the comparison set
+
+`minrtt` is registered in `run_evaluation`'s policy table, so it appears in every *new*
+evaluation automatically. Existing `ab_summary.json` files predate it and must be re-graded
+to contain it; only the three D2b diagonal cells behind §3.2's table were re-run.
+
+```bash
+uv run python -m pytest tests/test_minrtt.py -q       # the rule's four defining properties
+for p in interactive presenter passive; do
+  uv run python scripts/ab_eval.py --config configs/dynamic.yaml --profile "$p" \
+      --app  runs/prof2-$p-s{1,2,3}/app.pth \
+      --path runs/prof2-$p-s{1,2,3}/path.pth \
+      --label-a "$p" --seeds 1000 2000 3000 --episodes 5 \
+      --out "runs/ab-prof2-ev$p-tr$p"
+done
+uv run --extra viz python scripts/thesis_figures.py qoe-bars
+uv run --extra viz python evaluation/generate_figures.py \
+    runs/ab-prof2-evinteractive-trinteractive/interactive/seed-1000-t1
+cp runs/ab-prof2-evinteractive-trinteractive/interactive/seed-1000-t1/figures/\
+figure4_decision_time.png ~/thesis-report/figures/p2eval_decision_time.png
+```
+
+**Not re-graded, deliberately:** the intent arms (`ab-intent6-*`), the regime map (`w4-*`),
+the path-count sweep (`pc-*`) and the NS-3 arms. None of their tables or figures shows a
+fixed rule other than the ones they already carry, so re-running them would cost hours and
+change no reported number.
+
+**Still open after this batch:** D5's third seed (`runs/ns3train-s3` was interrupted at
+episode 14 — **~25 h**, strictly sequential, and it is what makes §9's D5 row reportable),
+D7b, and the two items that need code rather than compute: a minRTT baseline in the
+fixed-rule harness, and an `anchor_frac: 1.0` arm for the strong zero-shot claim.

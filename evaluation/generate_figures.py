@@ -74,6 +74,7 @@ DISPLAY = {
     "even": "Even Split",
     "single": "Single Best",
     "proportional": "Proportional",
+    "minrtt": "minRTT (MPQUIC default)",
     "webrtc": "WebRTC (GCC)",
 }
 COLORS = {
@@ -83,6 +84,7 @@ COLORS = {
     "even": "#ff7f0e",
     "single": "#2ca02c",
     "proportional": "#d62728",
+    "minrtt": "#e377c2",
     "webrtc": "#8c564b",
 }
 # Ablation variants (one learned agent disabled), in display order. ``path_only_gcc``
@@ -266,7 +268,12 @@ def fig_qoe_distribution(distributions, order, fig_dir):
 
 def fig_decision_time(summary, distributions, order, fig_dir):
     """The requested decision-time-per-method comparison."""
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(FULL_WIDTH, 3))
+    # wspace is explicit: at the default 0.2 panel (b)'s y-axis label lands on
+    # top of panel (a)'s tick labels (both axes are log-scaled, so both carry
+    # wide "10^-1"-style ticks).
+    fig, (a1, a2) = plt.subplots(
+        1, 2, figsize=(FULL_WIDTH, 3), gridspec_kw={"wspace": 0.30}
+    )
     x = np.arange(len(order))
     w = 0.38
 
@@ -295,7 +302,7 @@ def fig_decision_time(summary, distributions, order, fig_dir):
         patch.set_facecolor(col(m))
         patch.set_alpha(0.7)
     a2.set_yscale("log")
-    a2.set_ylabel("Path decision time (ms, log)")
+    a2.set_ylabel("Split time (ms, log)")
     a2.set_title("(b) Per-Frame Split-Decision Time")
     a2.set_xticks(range(1, len(order) + 1))
     a2.set_xticklabels([disp(m) for m in order], rotation=35, ha="right")

@@ -634,13 +634,17 @@ delay-aware split prior, or raise `b_latency` and re-run D4b) is not run here.
 
 | Claim | Status |
 |---|---|
-| Hierarchical control beats every heuristic + both ablations on the dynamic scenario, in all three roles | **Supported at 3 training seeds** (§3.2, D2b) — +11.5 / +19.8 / +21.4% over the best pure heuristic (`webrtc`), +10.7 / +18.4 / +19.6% over the `path_only_gcc` ablation, against trainSD 0.018–0.023. `learned` first in 9/9, 9/9 and 8/9 cells. This is the load-bearing claim and it is the best-evidenced one |
+| Hierarchical control beats every heuristic + both ablations on the dynamic scenario, in all three roles | **Supported at 3 training seeds, and now bounded to the training distribution** (§3.2, D2b; bound from §16.4) — +11.5 / +19.8 / +21.4% over the best pure heuristic (`webrtc`), +10.7 / +18.4 / +19.6% over the `path_only_gcc` ablation, against trainSD 0.018–0.023. `learned` first in 9/9, 9/9 and 8/9 cells. This is the load-bearing claim and it is the best-evidenced one. **It survives a *milder* held-out env (9/9 in all three roles) and fails on a harsher one** — 0/9, 0/9 and 3/9, with `webrtc` and `path_only_gcc` both ahead (§16.4). Quote it with the distribution it was measured on |
 | The scheduler matters more the stricter the delay budget | **Supported at 3 training seeds** — `app_only` at 35 / 61 / 84% of `learned` as the deadline relaxes (§3.2; 39/55/81 at one seed, §3) |
 | Role profiles produce role-appropriate *behaviour* (latency/bitrate ordering) | **Supported** (§3); the conditioned policy reproduces the same ordering continuously rather than in three steps (§10.4.5) |
 | Role profiles produce role-*specific policies* (a role's own policy is the best one for it) | **Refuted** — at 3 training seeds and matched budget the diagonal wins 1 of 3 columns and loses 2, **every margin inside trainSD** (§10.4.1, D2b). Supersedes §3.1's single-seed "2 of 3" |
 | Domain randomization does not help here | **Supported on both axes** — nominal-env cost −0.027 (9/9, §4) *and* held-out cost −0.033 (9/9, §4.1, D6). The harsh held-out env is uninformative (both arms negative, ranking unstable, DR trainSD 0.445) and is not evidence either way |
 | The attention pool does not help here | **Supported** — n.s. in mean, trainSD 0.151 vs 0.013 (§5) |
 | The permutation-equivariant (`scoring`) path head is what makes the system work under churn | **Supported, and it is the largest effect in this file** — +0.231 ±0.028 paired, 9/9 cells, vs the legacy `flat` MLP; with `flat` the headline claim is false (`learned` first in **0/9** cells, beaten by `webrtc` and `single`) (§12, W5) |
+| One policy serves any path count, without retraining or padding | **Supported** — the N=6 checkpoints run at N ∈ {2,3,4,6,8,12} at fixed aggregate capacity and rank first in **9/9 cells at every N ≥ 4** (36/36); policy parameter count is 69,122 flat from N=2 to N=96. The `flat` head hard-fails to load at every N ≠ 6, at both input and output layers (§14.2, §14.4) |
+| The transport agent matters more as the path count grows | **Supported, new** — at fixed 15.5 Mbit/s aggregate, `app_only`/`learned` runs 0.998 → 0.663 → 0.673 → 0.251 → −0.082 → −0.381 over N = 2 → 12. At N=2 the scheduler is worth nothing (inside trainSD); by N=12 disabling it is worth −0.73 QoE (§14.2) |
+| Decision cost is linear in `N`, leaving room for "roughly 200 paths" | **Corrected** — linear (R² 0.990 over N ∈ [2,96]) but `t(N) = 0.483 + 0.0050·N` ms, i.e. 94% constant at N=6 and 5.0 µs marginal per path. The frame budget binds near **N ≈ 6500**, not 200. p99 ≤ 0.86 ms at every N and is **flat** in `N` (R² 0.058), but ~0.01% of frames exceed 33.3 ms at every N including N=2 — a runtime artifact, not model cost (§14.5) |
+| The policy is invariant to aggregate capacity, not just to path count | **Refuted** — at 5.5 Mbit/s (a third of training) it collapses to −0.483 with trainSD 0.316 and ranks first in **0/9** cells; above the training capacity it is untroubled (9/9 at N=8, 12). Path-count invariance and capacity invariance are separate properties (§14.3) |
 | A mock-trained policy transfers to NS-3 and still ranks first | **Refuted at 6 training seeds** (§7.2, D4b; §7.1, D4) — `learned` tops 8/18 cells, −0.032 behind `path_only_gcc` against trainSD 0.081. **3 of 6** seeds transfer, in two clean clusters. §7's positive was one seed's best eval cell |
 | Mock QoE predicts which checkpoint will transfer to NS-3 | **Refuted** — Spearman ρ = **−0.086** over 6 seeds (Pearson 0.170); the best mock checkpoint is the worst on NS-3. Mock SD 0.008 vs NS-3 SD 0.081 (§7.2). Checkpoint selection must happen on the target backend |
 | The mock↔NS-3 decorrelation is explained, not just observed | **Supported** — the variable that decides NS-3 outcome is delay-weighted allocation (`srtt_alloc`), which rank-separates the two clusters perfectly on NS-3 (p = 0.050, r = −0.918 with QoE) and not at all on mock (p = 0.45). The mock compresses mean path SRTT to a 1.9 ms band where NS-3 spans 9.7 ms (§7.3, D7). n = 3/cluster |
@@ -652,11 +656,12 @@ delay-aware split prior, or raise `b_latency` and re-run D4b) is not run here.
 | DroQ (critic LayerNorm + UTD) improves sample efficiency | **Refuted at final performance, transient in the curve** — paired delta −0.005 ±0.010 n.s. at 100 episodes (§13, D3); ahead by +0.138 for episodes 0–10 only, gone by episode 25 (§13.1, D3b). Not tested at the recipe's intended UTD 10–20 |
 | PER improves learning on rare churn/regime events | **No effect measured** — ablated jointly with DroQ, not separably (§13). The combined arm is n.s. at every threshold above the first ~10 episodes |
 | PopArt helps or hurts | **Unevidenced** — never cleanly run (§6) |
-| The system learns on the NS-3 body (not just transfers to it) | **Unevidenced** — all 20 training runs are `backend=mock` → D5 |
+| The system learns on the NS-3 body (not just transfers to it) | **Not yet reportable — D5 ran but is 2 of 3 seeds.** `runs/ns3train-s{1,2}` completed 100 episodes (episode-0 → episode-99 QoE −0.088 → +0.340 and −0.002 → +0.456); `runs/ns3train-s3` was interrupted at episode 14. The curves look positive but two seeds is under this file's own floor, and no A/B has been run. See §9 |
 | Global-only intent conditioning leaves the softmax split bit-identical | **Refuted for the deployed architecture** — three independent premise violations, 2.7e-05 / 6.8e-04 / row-span 0.300 (§10.2). Holds **exactly** (3.8e-09) for a separable scorer, which is the form that ships |
 | One intent-conditioned policy replaces the three role specialists (T2) | **Supported, as parity, at 6 training seeds** — global-only arm matches the D2b bar on 3/3 roles (max \|Δ\| 0.042, all within 1σ); per-path arm on 2/3 with a persistent −0.048 on interactive (§10.4.2, §10.4.4). It does **not** beat the specialists, and "parity" here means *no difference detected*, not equivalence demonstrated |
-| The conditioned policy adapts across a *continuum* of intents, not just the 3 anchors | **Supported** — 17–24× the mechanical control's span on bitrate/VMAF, graded (max step 0.18–0.31), consistent trend direction across training seeds (§10.4.5, W3). Interior λ are in-distribution, so this is continuum generalization, **not** zero-shot |
-| Per-path intent conditioning outperforms global-only conditioning | **Refuted on every axis measured** — global scores equal-or-better QoE at all three roles at both 3 and 6 seeds (§10.4.2, §10.4.4), equal behavioural divergence (0.146 vs 0.157, inside trainSD, §10.4.3), and smoother interpolation (latency ρ 0.964 vs 0.409, §10.4.5) — for 30 fewer input dims |
+| The conditioned policy adapts across a *continuum* of intents, not just the 3 anchors | **Supported for the per-path arm; narrowed for the global one** — 11–24× the mechanical control's span on bitrate/VMAF at 6 training seeds, graded (max step 0.16–0.25). Trend direction is positive in **6/6** pp seeds but only **4/6** gl seeds, two of which run the wrong way (§10.4.6, W3; §10.4.5 is the 3-seed version). Interior λ are in-distribution, so this is continuum generalization, **not** zero-shot |
+| Per-path intent conditioning outperforms global-only conditioning | **Not supported, but no longer refuted either — the two are at parity once §15's leak is closed** — global scores equal-or-better QoE at all three roles at both 3 and 6 seeds (§10.4.2, §10.4.4) and equal behavioural divergence (0.146 vs 0.157, inside trainSD, §10.4.3), for 30 fewer input dims. The "smoother interpolation" leg **does not survive six seeds**: latency still favours global (ρ 0.973 vs 0.445) but bitrate and VMAF reverse to favour per-path (1.000/0.991 vs 0.800/0.755), and the global arm's per-seed bitrate trend is negative in 2 of 6 runs (trainSD 0.789) (§10.4.6). And the QoE leg is now attributed rather than standing: the per-path deficit was the **Variant A observation normalizer**, not the conditioning scheme — closing it recovers +0.036 / +0.033 and brings per-path level with global-only (−0.010 / +0.027 / −0.002, all inside trainSD) (§15) |
+| The per-path deficit is caused by the Variant A normalizer leak (§10.2 breaker #3) | **Supported** — `obs_norm: fixed` recovers +0.0358 ±0.0163 (9/9 paired cells) on `interactive` and +0.0329 ±0.0120 (8/9) on `presenter`, and is n.s. on `passive`, which had no deficit. The probe confirms the channel is shut: freeze-context and `--rebuild` divergence coincide to every printed digit per seed under `fixed`, and differ by −0.024 under `profile` (§15.1, §15.2) |
 | A global-only conditioned policy is behaviourally degenerate | **Refuted empirically** — divergence 0.146 (predicted ≈0); only 29% of its logit perturbation is the common mode the softmax discards (predicted ~100%). A trained nonlinear encoder routes around the cancellation (§10.4.3, W2) |
 
 **Cross-cutting caveats.**
@@ -695,9 +700,18 @@ delay-aware split prior, or raise `b_latency` and re-run D4b) is not run here.
 Ordered by evidence gained per hour. **D1, D2, D2b, D3, D3b, D4, D4b, D6, W5 and the
 whole W-series (W1–W3) are done**; their results are folded into §2–§5, §7.1, §7.2, §10,
 §7.3, §12 and §13 above and their commands kept below for reproduction. **D5 is the only
-originally-planned experiment still open** (and is running as of 2026-07-29); the one
-open addition is **D7b**, which D7 raised by landing at the minimum p its seed count
-allows.
+originally-planned experiment still open**; the one open addition is **D7b**, which D7
+raised by landing at the minimum p its seed count allows.
+
+> **D5 status, 2026-07-31.** It ran and it is **incomplete: 2 of 3 seeds**.
+> `runs/ns3train-s{1,2}` each reached 100 episodes (final-episode QoE +0.340 / +0.456,
+> `runs/ns3train-s{1,2}.log`); `runs/ns3train-s3` was **SIGINT'd at episode 14** and has
+> `app.pth`/`path.pth` but **no `stats.json`**. Two seeds is below this file's own
+> three-seed floor, so D5 cannot yet be written up under §8's rules — the missing seed is
+> ~4 h of strictly sequential NS-3 and is the cheapest remaining item in this table.
+> Both completed logs do show the learning curve rising (s3 reached +0.350 by episode 13
+> before it was killed), so the qualitative answer looks positive; it is just not yet
+> reportable.
 
 > **`docs/RUNBOOK.md` is the executable form of this section.** This section says why
 > each experiment matters; the runbook says how to run it.
@@ -714,7 +728,11 @@ allows.
 | **D7** | **Why the 3–3 split?** Trace-level forensics over the existing 18 NS-3 + 18 mock cells (`scripts/split_forensics.py`) | **done** → §7.3 | **free** (no new runs) | Delivered the mechanism and refuted the hypothesis it was written to test. Delay-weighted allocation separates the clusters perfectly on NS-3 (p = 0.050, r = −0.918 with QoE) and not at all on mock; loss-weighted allocation does nothing. Explains §7.2's ρ = −0.086 as a property of the mock's queue model. |
 | **D7b** | Two more seeds (`dyn-s{7,8}`): train on mock, grade on NS-3, re-run `split_forensics` | open | ~9 h train (2-up) + ~15 min NS-3 | §7.3's p = 0.050 is the floor for a 3/3 split and rests on *perfect* rank separation; one seed breaking it drops the result to p ≈ 0.10. Two seeds is what makes the chapter's mechanism claim robust rather than suggestive. Also extends §7.2's cluster count from 6 to 8. |
 | **D4** | NS-3 evaluation over 3 seeds with `--ablation` | **done** → §7.1 | ~20 min eval (sequential, one process per cell) | Did not make §7 citable — it **refuted** it. `learned` tops 4/9 cells; transfer is training-seed dependent. |
-| **D5** | **NS-3-native training** | open | **~4 h/run, same as mock** (measured, see below) | Answers whether the policy *learns* on the realistic body. Much cheaper than assumed — but NS-3 runs cannot be parallelized. |
+| **D5** | **NS-3-native training** | **2 of 3 seeds** (see below) | **~4 h/run, same as mock** (measured, see below) | Answers whether the policy *learns* on the realistic body. Much cheaper than assumed — but NS-3 runs cannot be parallelized. |
+| **A (path count)** | Path-count scaling of the `scoring` head, N ∈ {2,…,12}, at fixed aggregate capacity | **done** → §14 | ~50 min, **eval only** | Turned the chapter's by-construction architectural claim into a measurement (first in 9/9 cells at every N ≥ 4), produced a new positive (the scheduler's value grows with N), and corrected the "~200 paths" decision-time extrapolation to N ≈ 6500. Also found a limit: capacity invariance is refuted. |
+| **C (`obs_norm`)** | Per-path conditioning with the Variant A normalizer leak closed | **done** → §15 | 3 h 07 train (3-up) + 13 min grade & probes | **Positive.** The shortfall closes by 86% / 68% at the two anchors that had one and is n.s. where there was none; trainSD tightens 0.041→0.024 and 0.054→0.010. Gave the chapter the explanation §10.4.2 lacked. |
+| **W3 @ 6 seeds** | Re-run the intent sweep over `intent-{pp,gl}-s{1..6}` | **done** → §10.4.6 | ~12 min, eval only | Overturned §10.4.5's pp-vs-gl tie-breaker: the global arm's per-seed bitrate trend is *negative* in 2 of 6 runs (trainSD 0.789). A third distinct seed-artifact mode (§11). |
+| **W4 (regime map)** | 5 network regimes × 3 intents, scheduler contribution per cell | **done** → §16 | ~1 h, eval only | Delivered the 2-D map, showed the two axes are **not** separable (intent spread ×14.5 from mild to harsh), and bounded the headline claim to the training distribution (0/9 cells on the harsh held-out env). |
 | **D6** | DR on held-out envs — grade `dyn-dr-s*` vs `dyn-s*` on `configs/dynamic_ood_{harsh,mild}.yaml` | **done** → §4.1 | ~30 min, eval only | §4 measured DR's cost, not its benefit: `randomize` never applies at evaluation time, so DR has only ever been graded on its nominal env. This is the test the feature is actually for, and it is the difference between "DR is negative" and "DR is a bad trade *here*". Configs exist and are guarded by a test. |
 
 **NS-3 wall-clock, measured 2026-07-26** (the D5 unknown, now closed). A 5-episode
@@ -930,6 +948,13 @@ underperforms, this is the first thing to suspect — the brief already flags th
 "network must learn a product" trade, and this adds a concrete second reason.
 `obs_norm: fixed` is implemented and tested and is the fallback.
 
+> **Measured, 2026-07-31 → §15. It was the cause.** The suspicion above is now a result:
+> training a per-path arm with `obs_norm: fixed` recovers **+0.0358 ±0.0163** (9/9 paired
+> cells) on `interactive` and **+0.0329 ±0.0120** (8/9) on `presenter` — the two anchors
+> that carried the deficit — and is n.s. on `passive`, which did not. The trade was still
+> the right call (the baseline held, and the retrain cost 3 h rather than 13), but
+> `obs_norm: fixed` should be the default for any new conditioned arm.
+
 ### 10.4 Measured — D2b, W1 and W2 (2026-07-27)
 
 All three arms are trained (3 seeds × 100 episodes each) and graded on the **same**
@@ -1094,7 +1119,7 @@ Two things are worth stating precisely, because they cut in opposite directions:
   better *estimate* of the mean; it does not make the learner more reliable, and the
   chapter should say the latter out loud.
 
-#### 10.4.5 W3 — intent interpolation is smooth and graded, and the control ratio matters
+#### 10.4.5 W3 — intent interpolation is smooth and graded, and the control ratio matters (3 seeds; **pp-vs-gl leg superseded by §10.4.6**)
 
 Sources: `runs/sweep-intent-{pp,gl}/intent_sweep.json`. λ from `interactive` (0) to
 `passive` (1) in 11 steps plus λ = −0.2 / 1.2, 3 training seeds, eval seed 1000,
@@ -1115,7 +1140,9 @@ switch). Bitrate rises from ~2500 → ~3440 kbps (pp) and ~2890 → ~3830 (gl) a
 sweep. This is the cleanest behavioural evidence in the chapter that the intent input is
 actually used.
 
-**The global arm interpolates better**, continuing §10.4.3's and §10.4.4's pattern:
+**The global arm interpolates better** — *at three seeds*. See §10.4.6: at six this
+holds on latency and **reverses on bitrate and VMAF**, so the claim below should not be
+quoted without that correction. As read here it continued §10.4.3's and §10.4.4's pattern:
 latency ρ 0.964 vs 0.409. The per-path latency curve is non-monotone — it climbs
 54→92 ms by λ=0.5, then falls back to 64 ms by λ=0.9 — whereas the global arm's rises
 monotonically 50→73 ms. Per-path conditioning has now scored equal-or-worse on QoE
@@ -1138,19 +1165,82 @@ carries per-training-seed Spearman with trainSD (e.g. pp `bitrate_kbps` ρ = 0.4
 / 0.75, trainSD 0.259) — the trend direction is consistent across seeds, its steepness
 is not.
 
+#### 10.4.6 W3 at six training seeds — the *direction* of the global arm's trend is not stable
+
+Sources: `runs/sweep6-intent-{pp,gl}/intent_sweep.json` (same protocol as §10.4.5 — λ from
+`interactive` to `passive` in 11 steps plus λ = −0.2 / 1.2, eval seed 1000, 5 episodes — with
+the training-seed count raised from 3 to **6**, matching the `runs/ab-intent6-*` arms).
+
+| metric | pp ρ | pp adapt × | gl ρ | gl adapt × | control ρ |
+|---|---|---|---|---|---|
+| `latency_ms` | 0.445 | 47.0 | **0.973** | 51.0 | −0.500 |
+| `bitrate_kbps` | **1.000** | 23.9 | 0.800 | 16.2 | 0.500 |
+| `vmaf` | **0.991** | 17.4 | 0.755 | 11.3 | 0.500 |
+| `qoe` | **1.000** | 2.0 | **1.000** | 1.5 | 1.000 |
+
+**The headline of §10.4.5 survives: both arms adapt, by 11–24× the intent-blind control on
+bitrate and quality**, with `max_step_fraction` 0.16–0.25 on those metrics (graded, not a
+switch). Bitrate spans 2379 → 3505 kbps (pp) and 3003 → 3679 (gl) across the trained range.
+
+**But the pp-vs-gl verdict does not survive, and the reason is a seed artifact of the kind
+§11 catalogues.** Two changes:
+
+1. **The mean ranking reverses on two of four metrics.** At 3 seeds §10.4.5 read
+   "the global arm interpolates better" from latency ρ 0.964 vs 0.409. At 6 seeds latency
+   still favours gl (0.973 vs 0.445) but **bitrate and VMAF now favour pp** (1.000 vs 0.800,
+   0.991 vs 0.755) — the opposite of the 3-seed table (0.736/0.800 and 0.745/0.709).
+2. **`trend_stability` shows the global arm's trend is not consistent in sign.** Per-training-seed
+   Spearman on `bitrate_kbps`:
+
+   | arm | per-seed ρ (6 training seeds) | trainSD |
+   |---|---|---|
+   | pp | 0.482, 1.000, 0.745, 0.991, 0.645, 0.436 — **6/6 positive** | 0.243 |
+   | gl | 0.927, 0.100, 0.427, 0.973, **−0.536**, **−0.982** — **4/6 positive, 2 strongly negative** | **0.789** |
+
+   `vmaf` is the same story (gl trainSD 0.753, same two seeds negative). §10.4.5 stated
+   that "the trend direction is consistent across training seeds"; at six seeds that is
+   **true for the per-path arm and false for the global one**. Two of six global-only
+   policies raise bitrate as the intent gets *stricter* — the wrong direction — and the
+   pooled-λ mean ρ of 0.800 hides it entirely.
+
+> **What this changes.** §10.4.2/§10.4.4's QoE parity verdict is untouched: both arms still
+> match the specialist bar, and this section measures behaviour, not QoE. What moves is
+> §10.4.5's *tie-breaker*. The chapter has been using "global-only also interpolates more
+> smoothly" as the reason to prefer the cheaper arm; at six seeds that reason is available
+> only on latency, is contradicted on bitrate and VMAF, and rests on a statistic whose
+> per-seed sign flips for a third of the global runs. **The honest statement is that the two
+> conditioning schemes are not separable on interpolation quality either** — which leaves
+> §10.4.3's argument (30 fewer input dims, equal divergence) as the only surviving reason to
+> prefer global-only, and that is an efficiency argument, not a behavioural one.
+
+**Extrapolation, at six seeds, behaves as §10.4.5 reported.** At λ=1.2 (deadline 924 ms)
+both arms hold QoE (0.828 / 0.835) while latency jumps to 144 / 134 ms; at λ=−0.2
+(deadline 56 ms) both collapse (0.191 / 0.245, bitrate down to ~1590). Outward toward looser
+intents, yes; outward toward stricter ones, no.
+
+**Scope, unchanged.** `meta.interior_regime` still records `anchor_frac: 0.5`, so interior λ
+are **in-distribution** and this is continuum interpolation, not zero-shot. Only λ = −0.2 and
+1.2 are genuinely unseen.
+
+Figure: `p2eval_intent_sweep.png` (bitrate / VMAF / latency vs λ, both arms plus the
+intent-blind control, trainSD bands, extrapolation flanks shaded), from
+`scripts/thesis_figures.py intent-sweep`.
+
 ### 10.5 Still not measured
 
 | Claim | Status |
 |---|---|
-| Zero-shot intent interpolation is monotone (W3) | **Not measured** — `scripts/intent_sweep.py` exists and is smoke-tested; W1 checkpoints now exist, so this is the one open eval (~28 min). Note the sweep's own confound: the intent carries `deadline_ms`, so raw latency rises and normalized latency falls *for a policy that does nothing*. The de-confounded statistic is `adaptation_margin` (learned span / non-learning-control span) — a Spearman ρ of ±1.000 is achievable mechanically and proves nothing alone. Under `dynamic_intent.yaml`'s `continuous: true, anchor_frac: 0.5`, interior λ are **in-distribution**, not unseen; only λ<0 and λ>1 are genuinely zero-shot. An `anchor_frac: 1.0` arm would be needed for the strong claim. |
+| Zero-shot intent interpolation is monotone (W3) | **Measured** → §10.4.5 (3 training seeds, `runs/sweep-intent-{pp,gl}`) and §10.4.6 (6 training seeds, `runs/sweep6-intent-{pp,gl}`). The row is kept for its caveats, which still apply. Note the sweep's own confound: the intent carries `deadline_ms`, so raw latency rises and normalized latency falls *for a policy that does nothing*. The de-confounded statistic is `adaptation_margin` (learned span / non-learning-control span) — a Spearman ρ of ±1.000 is achievable mechanically and proves nothing alone. Under `dynamic_intent.yaml`'s `continuous: true, anchor_frac: 0.5`, interior λ are **in-distribution**, not unseen; only λ<0 and λ>1 are genuinely zero-shot. An `anchor_frac: 1.0` arm would be needed for the strong claim. |
 | The T2 bar (0.6361 / 0.7355 / 0.8276) | **Superseded** — re-derived from D2b as 0.6352 / 0.7348 / 0.8182 (§10.4.1). Quote the new one. |
 | `learned` still ranks first per-cell on NS-3 at 3 seeds (D4) | **In progress** — `runs/ab-ns3-1seed` is a 1-cell timing probe; the 3×3 grid is ~20 min (`RUNBOOK.md` step 4). Requires the multi-cell NS-3 fix below. |
-| Whether the pp-vs-gl QoE gap is the Variant A normalizer leak (§10.3) | **Not measured** — `obs_norm: fixed` is implemented and tested but no arm has been trained with it. This is the natural follow-up to §10.4.2's presenter shortfall, ~4.5 h for 3 seeds. |
+| Whether the pp-vs-gl QoE gap is the Variant A normalizer leak (§10.3) | **Measured, and it is** → §15. `runs/intent-fx-s{1,2,3}` (`obs_norm: fixed`) recovers **+0.036 / +0.033** paired (9/9, 8/9 cells) at the two anchors that carried a deficit and nothing at `passive`, which had none; the freeze-context and `--rebuild` probes coincide *exactly* under `fixed` and differ by −0.024 under `profile`. |
+| Whether the checkpoints transfer across live path counts (the architectural claim) | **Measured** → §14. One policy, N ∈ {2,…,12}, first in 9/9 cells at every N ≥ 4; `flat` cannot load at any N ≠ 6. Also corrects the chapter's "~200 paths" decision-time extrapolation to N ≈ 6500 (§14.5). |
 
 ## 11. The single-seed artifact — a finding, not four corrections
 
 This file has now retracted or narrowed **four** results that looked clean when read
-from one training run and did not survive three. They are listed together here because
+from one training run and did not survive three, plus one (§10.4.6) that looked clean at
+three and did not survive six. They are listed together here because
 the pattern is more informative than any of them individually, and because it is the
 one contribution of this chapter that generalizes beyond multipath scheduling.
 
@@ -1189,6 +1279,16 @@ learner is genuinely inconsistent run to run, and §7.1 shows what that costs wh
 matters most — one training run of three keeps its first-place ranking when moved to the
 realistic transport stack, and two do not. That is a finding about deep RL on
 non-stationary networks, not a defect in the measurement.
+
+§10.4.6 adds a **third** failure mode, distinct from both of the above. There the
+per-λ *pooled* Spearman looked clean for the global arm (ρ = 0.800 on bitrate at six
+seeds) while the per-training-seed decomposition showed **two of six seeds trending in
+the opposite direction** (trainSD 0.789). Nothing was under-sampled and nothing was
+backend-specific: the summary statistic was simply computed over the wrong axis first.
+Pooling across seeds before checking sign consistency can turn "four runs agree and two
+disagree" into a single confident-looking number. The rule that catches it is the same
+one §8 already applies to QoE — report the per-seed values, not only their aggregate —
+and `scripts/intent_sweep.py` writes them to `trend_stability` for exactly this reason.
 
 Since this section was written, D4b (§7.2) added the sharpest instance yet — and it is a
 different failure from the four in the table above. Those were *insufficient sampling*:
@@ -1292,3 +1392,712 @@ Two caveats on this table specifically: it is *training* reward, not evaluated Q
 includes exploration noise and is not directly comparable to the QoE numbers elsewhere in
 this file; and per caveat 2, at UTD 2 the DroQ recipe is barely exercised, so none of this
 is a test of DroQ at its intended UTD 10–20.
+
+---
+
+## 14. Path-count scaling — QoE and decision time vs. live path count (2026-07-31)
+
+The permutation-equivariant path head exists so that **one policy serves any path count**,
+with a parameter count independent of `N` and inference linear in `N`. Chapter 5 asserted
+that by construction and never measured it. This section measures it. **Evaluation only** —
+every number comes from the `runs/dyn-s{1,2,3}` checkpoints already on disk, trained on the
+nominal 6-path `dynamic.yaml` and never retrained, re-tuned or padded.
+
+### 14.1 How the sweep was built, and the confound that had to be controlled
+
+Truncating or extending `dynamic.yaml`'s six-entry `topology.paths` **confounds path count
+with aggregate capacity**: QoE would rise with `N` because there is more bandwidth, and the
+curve would say nothing about the architecture. So two sweeps were generated
+(`scripts/make_pathcount_configs.py` → `configs/pathcount/*.yaml`, 12 configs):
+
+* **`fixed_total` (primary)** — every `N` totals exactly the nominal **15.5 Mbit/s**, so `N`
+  varies the *granularity* of the allocation decision and not the *amount* of resource.
+* **`fixed_perpath` (contrast)** — every path keeps its nominal rate, so aggregate capacity
+  is 15.5·N/6 (5.5 Mbit/s at N=2, 31.0 at N=12).
+
+Construction, identical in both apart from the rate scaling:
+
+| choice | value |
+|---|---|
+| Role templates | the six of `dynamic.yaml` verbatim — (delay, cross_frac, nominal rate) for clean-low-RTT / clean / latency-trap / congested / shared-bottleneck A / B. Character and the `cross_frac` range (0.30–0.55) are therefore preserved exactly at every `N` |
+| Subsets for N<6 | taken in the order clean-low, trap, congested, clean — **not** the config's listing order, which would give N=2 two near-identical clean paths and destroy the per-path heterogeneity the scenario exists to create |
+| N>6 | the six roles cycle; the k-th repeat has its delay scaled by 1+0.2k so repeated roles stay distinguishable |
+| `dynamics.min_active` | `max(1, ceil(N/2))` → 1/2/2/**3**/4/6. The nominal 3-of-6 keeps the *fraction* of live paths constant |
+| `dynamics.corr_groups` | one shared-bottleneck pair per completed cycle of six: **none** at N=2,3,4 (those roles do not exist), `[[4,5]]` at N=6,8, `[[4,5],[10,11]]` at N=12 |
+
+Everything else (video, episode, reward, `sac`, `run`, the four dynamics mechanisms and
+their hazard rates) is copied from `dynamic.yaml` unchanged. **`fixed_total_n06.yaml` is
+config-object-identical to `dynamic.yaml`** (verified by diff), which is the anchor check:
+its `learned` mean, 0.6168 [trainSD 0.013], reproduces §12's `scoring` arm to four decimals.
+
+Two limits of the fixed-total construction, stated because they bound what §14.2 claims:
+per-path rate ranges 8.45 Mbit/s (N=2) → 1.29 (N=12), against the ~2.5 the checkpoints were
+trained on; and `min_active` cannot preserve the 50% fraction *and* stay an integer at N=3
+(2 of 3 = 67%). N=2,3,4 additionally have no correlation group, so they are easier along an
+axis other than `N`.
+
+### 14.2 QoE vs. `N` — the architecture holds, and the scheduler's value **grows** with `N`
+
+Source: `runs/pc-fixed_total-n{02,03,04,06,08,12}/ab_summary.json`, aggregated by
+`scripts/pathcount_report.py` → `runs/pc-report.json`. 3 training seeds × 3 evaluation seeds
+(1000/2000/3000) × 5 episodes = **9 cells per N**. `learned` QoE `[trainSD]`:
+
+| N | `learned` | `webrtc` | `path_only_gcc` | `single` | `app_only` | `even` | `app_only`/`learned` | `learned` first |
+|---|---|---|---|---|---|---|---|---|
+| 2 | 0.5771 [0.021] | 0.3971 | 0.4750 | 0.5447 | 0.5758 [0.025] | 0.2069 | **0.998** | **4/9** |
+| 3 | 0.6218 [0.034] | 0.5173 | 0.5419 | 0.5504 | 0.4124 [0.058] | 0.1403 | 0.663 | 8/9 |
+| 4 | **0.6341** [0.021] | 0.5527 | 0.5633 | 0.4951 | 0.4266 [0.035] | 0.1562 | 0.673 | 9/9 |
+| 6 | 0.6168 [0.013] | 0.5472 | 0.5369 | 0.3953 | 0.1546 [0.096] | 0.1130 | 0.251 | 9/9 |
+| 8 | 0.5919 [0.016] | 0.5237 | 0.4935 | 0.3542 | −0.0483 [0.103] | 0.0999 | −0.082 | 9/9 |
+| 12 | 0.5299 [0.019] | 0.4696 | 0.4757 | 0.2714 | −0.2017 [0.072] | 0.0710 | −0.381 | 9/9 |
+
+**Three findings, in order of how much they carry.**
+
+1. **The checkpoint runs unmodified at every `N` and stays first from N=4 up** — 9/9 cells
+   at N=4, 6, 8 and 12, with a margin over the best pure heuristic (`webrtc`) of
+   +0.081 / +0.070 / +0.068 / +0.060 against trainSD 0.013–0.021. The architectural claim
+   the chapter asserted by construction is now measured: **one policy, six path counts, no
+   retraining, no padding, first place in 36 of 36 cells at N ≥ 4.**
+2. **The transport agent's value grows monotonically with `N`.** The `app_only`/`learned`
+   recovery ratio runs **0.998 → 0.663 → 0.673 → 0.251 → −0.082 → −0.381**. At N=2, holding
+   the total fixed gives two 8-and-7 Mbit/s paths and an even split is already near-optimal,
+   so disabling the scheduler costs nothing (0.5758 vs 0.5771, inside trainSD); by N=12 the
+   even split has 1.3 Mbit/s per path and the App-only ablation is **negative**. This is
+   `TUNING_DYNAMICS.md`'s per-path-headroom-homogeneity axis traversed by a variable the
+   scenario file does not otherwise expose, and it is the cleanest demonstration of it in
+   this file.
+3. **The ranking breaks at N=2, and it breaks for a legible reason.** `learned` is first in
+   only **4/9** cells (losing 2 to `app_only` and 3 to `single`) and 8/9 at N=3. With two
+   fat paths there is almost no scheduling decision to make, so the learned split's extra
+   degrees of freedom buy nothing and its higher bitrate (which pushes latency and loss)
+   costs something. **Report N=2 as the lower edge of the architecture's useful range,
+   not as a failure**: it is the regime the scheduler was not needed in.
+
+QoE peaks at **N=4** and declines thereafter (0.6341 → 0.5299). Under a fixed total that is
+expected and is not an architectural limit: more paths at constant aggregate capacity means
+thinner paths, more churn events per episode and more ways for a share to land on a dying
+path. The decline is 0.104 over a 6× range in `N`, against a trainSD of ~0.02.
+
+### 14.3 The contrast sweep — the policy does not generalize *downward* in capacity
+
+Source: `runs/pc-fixed_perpath-n*/ab_summary.json`. Same checkpoints, per-path rate held at
+nominal, so aggregate capacity scales with `N`.
+
+| N | aggregate | `learned` [trainSD] | `webrtc` | `single` | `app_only` | `learned` first |
+|---|---|---|---|---|---|---|
+| 2 | 5.5 Mbit/s | **−0.4825** [**0.316**] | 0.2351 | 0.3386 | −0.7177 [0.344] | **0/9** |
+| 3 | 7.5 | 0.1957 [0.152] | 0.3859 | 0.3776 | −0.6610 [0.289] | 1/9 |
+| 4 | 10.0 | 0.4590 [0.049] | 0.4833 | 0.4091 | −0.1710 [0.174] | 3/9 |
+| 6 | 15.5 | 0.6168 [0.013] | 0.5472 | 0.3953 | 0.1546 [0.096] | 9/9 |
+| 8 | 21.0 | 0.6382 [0.016] | 0.5217 | 0.4223 | 0.3223 [0.039] | 9/9 |
+| 12 | 31.0 | 0.6184 [0.009] | 0.4651 | 0.4118 | 0.5363 [0.003] | 9/9 |
+
+**The two sweeps disagree at small `N`, and the disagreement is the result.** Under a fixed
+total the policy is fine at N=2 (0.577, first in 4/9); under fixed-per-path it **collapses**
+(−0.483, first in 0/9, trainSD 0.316 — twenty-four times the nominal 0.013). The variable
+that separates them is not path count, it is **aggregate capacity**: at N=2 fixed-per-path
+the network offers 5.5 Mbit/s where the checkpoints saw 15.5, the App agent keeps asking for
+a bitrate the network cannot carry, and QoE goes negative for both `learned` and `app_only`.
+Above the training point the policy is untroubled (N=8, 12 both first in 9/9, at N=12 with
+the *tightest* trainSD in either sweep, 0.009).
+
+> **What this licenses.** Path-count invariance is **supported**; capacity invariance is
+> **refuted**. The scoring head transfers across `N` at fixed resource, and transfers
+> upward in resource, but a policy trained at 15.5 Mbit/s does not transfer to a third of
+> that. These are separate properties and the chapter should not let the first imply the
+> second. Note the ratio column in §14.2 is a *within-cell* comparison, so it stays valid
+> in both sweeps; the absolute QoE does not.
+
+### 14.4 The flat head cannot be evaluated at all off its training path count
+
+Source: `runs/pc-headload.json`. Each checkpoint loaded into an env built from the
+corresponding `fixed_total_n*.yaml` and asked for one split.
+
+| head | N=2 | 3 | 4 | 6 | 8 | 12 |
+|---|---|---|---|---|---|---|
+| `scoring` (`runs/dyn-s1`) | ok | ok | ok | ok | ok | ok |
+| `flat` (`runs/flat-s1`) | **fail** | **fail** | **fail** | ok | **fail** | **fail** |
+
+The failure is a hard `RuntimeError` on `load_state_dict`, at **both ends** of the network —
+at N=12, `body.0.weight` is `[256, 34]` in the checkpoint against `[256, 64]` in the model
+(the flat observation is `_TRANSPORT_GLOBAL + _PATH_FEATURES·N`), and `mean.weight` /
+`log_std.weight` are `[6, 256]` against `[12, 256]`. Padding to a fixed `kMaxPaths` would
+paper over the output layer but not over an observation whose *width* is `N`-dependent.
+
+This is the direct counterpart of Chapter 4's flat-agent result and it strengthens §12:
+the flat head does not merely score −0.231 lower on the nominal scenario, **it cannot be
+run on any other path count at all**. The scoring head's policy parameter count is
+**69,122 at every `N` from 2 to 96** (`runs/pc-decision-bench.json`, `rows[*].params`) —
+the parameter-independence claim, measured rather than asserted.
+
+### 14.5 Decision time — the mean is linear in `N` with a tiny slope; the p99 is flat
+
+Two independent measurements, both with warm-up discarded, both on the same 16-core
+GPU-less host, both timing the full `split_fn` span (`build_path_state` + policy forward +
+masked softmax) that `evaluate.py` times for the `learned` policy.
+
+**(a) In-episode**, pooled per-call `path_decision_ms` over the nine cells of each sweep
+point — 40,500 calls per N (`runs/pc-report.json`):
+
+| N | 2 | 3 | 4 | 6 | 8 | 12 |
+|---|---|---|---|---|---|---|
+| mean (ms) | 0.5047 | 0.5171 | 0.5271 | **0.5356** | 0.5464 | 0.5517 |
+| p95 (ms) | 0.5139 | 0.5900 | 0.5915 | 0.5671 | 0.6139 | 0.6315 |
+| **p99 (ms)** | 0.8621 | 0.6816 | 0.6940 | **0.7127** | 0.7491 | 0.7679 |
+
+**(b) Isolated micro-benchmark** (`scripts/decision_time_bench.py` →
+`runs/pc-decision-bench.json`), 2000 timed calls per (N, checkpoint) after 200 discarded
+warm-ups, averaged over the three training seeds, extended to N=96:
+
+| N | 2 | 3 | 4 | 6 | 8 | 12 | 24 | 48 | 96 |
+|---|---|---|---|---|---|---|---|---|---|
+| mean (ms) | 0.498 | 0.486 | 0.485 | 0.495 | 0.533 | 0.573 | 0.605 | 0.732 | 0.957 |
+| p99 (ms) | 1.524 | 0.916 | 0.758 | 0.641 | 0.683 | 0.845 | 0.775 | 0.935 | 1.148 |
+
+Least-squares fits over N ∈ [2, 96]:
+
+* **mean:** `t(N) = 0.483 + 0.005013·N` ms, **R² = 0.990** → reaches 33.3 ms at **N ≈ 6554**.
+* **p99:** `t(N) = 0.866 + 0.002116·N` ms, **R² = 0.058** → the p99 has **no measurable
+  dependence on `N`** over this range; the fit is reported only to make that visible, and
+  its extrapolated crossover (N ≈ 15347) should not be quoted.
+
+**This corrects the thesis's own extrapolation, in the conservative direction.** Chapter 5
+says the 0.507 ms cost "corresponds to roughly 200 paths before the frame budget binds",
+reasoning that cost grows linearly in `N`. Cost *does* grow linearly in `N` — but **94% of
+it at N=6 is a constant**, the 0.483 ms intercept, and the marginal cost of a path is
+**5.0 µs**. The measured headroom is therefore about **6500 paths, not 200**. The right
+sentence is not "linear in `N`" but "a fixed ~0.48 ms plus 5 µs per path".
+
+**The tail, stated honestly, because a real-time claim is a claim about tails.** In-episode
+the p99 is **0.68–0.86 ms at every N** — under 3% of the frame budget, ~40× margin — and the
+p99.9 is 3.2–3.6 ms, still 10× inside it. The *extreme* tail is not: in every sweep point,
+including N=2, the maximum single call is **170–219 ms**, and **~0.01% of frames exceed
+33.3 ms** (N=2: 4 of 40,500; N=6: 4; N=12: 1). That rate does not grow with `N`, and the
+isolated benchmark — 2000 calls per point rather than 40,500 — tops out at 3.5–20.6 ms,
+which is the same tail seen at a twentieth of the sample count. Both are consistent with a
+**Python-runtime artifact (allocation / garbage collection), not model cost**: it will not be
+fixed by shrinking the network, and a real deployment would need a pre-allocated inference
+path to remove it. A deployment claim should quote the p99 **and** disclose the 1-in-10⁴
+overrun, not quote the mean alone.
+
+### 14.6 What this adds and what it costs
+
+| Claim | Status after §14 |
+|---|---|
+| One policy serves any path count without retraining or padding | **Supported** — runs at N ∈ {2,…,12}, first in 9/9 cells at N ≥ 4 (§14.2), parameter count 69,122 flat from N=2 to 96 (§14.4) |
+| The flat head is locked to its training path count | **Supported** — hard shape failure at every N ≠ 6, at both input and output layers (§14.4) |
+| The transport agent matters more as the path count grows | **Supported, new** — `app_only`/`learned` 0.998 → −0.381 over N = 2 → 12 at fixed aggregate capacity (§14.2) |
+| Decision cost is linear in `N` and leaves room for ~200 paths | **Corrected** — linear with R² 0.990 but slope 5.0 µs/path on a 0.483 ms constant; the budget binds near N ≈ 6500 (§14.5) |
+| The p99 decision cost is safe for 30 fps | **Supported at p99, qualified above it** — p99 ≤ 0.86 ms and p99.9 ≤ 3.6 ms at every N, but ~0.01% of frames exceed 33.3 ms at every N *including N=2*, so the overrun is a runtime artifact rather than a scaling limit (§14.5) |
+| The policy is invariant to aggregate capacity | **Refuted** — at a third of the training capacity it collapses to −0.483 with trainSD 0.316, first in 0/9 (§14.3) |
+
+**Caveats.** (i) Mock backend only; caveat 4 of §8 applies unchanged, and §7.2's mock↔NS-3
+decorrelation means none of this is evidence about NS-3 at a different `N`. (ii) The
+checkpoints are the `dynamic.yaml` (N=6) ones throughout — this measures *transfer* across
+`N`, which is the architectural claim, and **not** what the head would achieve if trained at
+each `N`. (iii) N=2,3,4 carry no correlation group, so their difficulty differs from N=6,8,12
+along an axis other than path count. (iv) Decision time is a property of the host, not of the
+training seed; the three checkpoints agree to within `ckpt_sd_mean_ms` ≤ 0.05 ms at every N (max 0.0492 at
+N=8, i.e. under 10% of the mean).
+
+Figures: `p2eval_pathcount.png` (fixed-total, panels (a) QoE vs `N` with trainSD bars and
+(b) decision time vs `N` against the frame budget) and `p2eval_pathcount_perpath.png` (the
+contrast sweep), both from `scripts/thesis_figures.py pathcount`.
+
+---
+
+## 15. C — closing the Variant A normalizer leak: **the shortfall closes** (2026-07-31)
+
+§10.4.2 and §10.4.4 measured per-path intent conditioning underperforming the specialist
+bar at every anchor, worst on `interactive`/`presenter`, and offered no explanation. §10.3
+named the prime suspect and §10.2 measured it numerically: **breaker #3**, the Variant A
+observation normalizer. `build_path_state` divides each path's sRTT by
+`weights.latency_norm_ms`, which is *itself part of the intent* (200/400/800 ms), so
+switching `interactive → passive` rescales that column by 4× — a second, uncontrolled
+intent channel into the per-path rows, on top of the one the design intends. `obs_norm:
+fixed` pins the observation scales to G.114/Y.1541 constants (200 ms / 50 ms) and closes it
+exactly (§10.2 row G, row span 0.000).
+
+This section trains that arm and grades it. It is the last open row of §10.5.
+
+**Arm:** `runs/intent-fx-s{1,2,3}`, `configs/dynamic_intent_fixednorm.yaml` — identical to
+`dynamic_intent.yaml` apart from `intent.obs_norm: fixed` — 100 episodes, mock, 3 seeds
+concurrent, 3 h 07 min wall clock (00:08 → 03:15). Matched to `runs/intent-pp-s{1,2,3}`'s
+budget exactly.
+
+**Grading:** `runs/ab-intentfx-{interactive,presenter,passive}/ab_summary.json`, compare
+mode, arm A = `intent-pp-s{1,2,3}` under `dynamic_intent.yaml`, arm B =
+`intent-fx-s{1,2,3}` under `dynamic_intent_fixednorm.yaml`, same 3 eval seeds × 5 episodes,
+so the delta is **paired per (training seed, eval seed) cell**. Each side is evaluated
+under the normalizer it was trained with, which is why the two arms need different configs;
+`ab_eval.py`'s `_ENV_FIELD_EXEMPT` carve-out documents `obs_norm` as learner-side (it feeds
+only `HierarchicalRealtimeEnv._refresh_obs_norms`, never the reward, deadline or dynamics).
+
+### 15.1 QoE — the deficit closes at both intents that had one
+
+| eval intent | bar [trainSD] | pp (`profile`) [trainSD] | Δ vs bar | **fx (`fixed`)** [trainSD] | **Δ vs bar** | paired fx − pp | 95% CI | win |
+|---|---|---|---|---|---|---|---|---|
+| interactive | 0.6352 [0.019] | 0.5939 [0.041] | −0.0413 | **0.6296** [0.024] | **−0.0056** | **+0.0358** | ±0.0163 | **9/9** |
+| presenter | 0.7348 [0.021] | 0.6866 [0.020] | −0.0482 | **0.7194** [0.020] | **−0.0154** | **+0.0329** | ±0.0120 | 8/9 |
+| passive | 0.8182 [0.017] | 0.8100 [0.054] | −0.0082 | **0.8205** [0.010] | **+0.0023** | +0.0106 | ±0.0300 | 5/9 (n.s.) |
+
+**The leak *is* the mechanism, and the evidence has the right shape.** Closing it recovers
+**+0.036 and +0.033** at the two anchors that carried a deficit — both larger than their
+95% CI and positive in 9/9 and 8/9 paired cells — and **nothing measurable** (+0.011,
+n.s., 5/9) at `passive`, which never had one. An effect that appears exactly where the
+deficit was, and only there, is what a mechanism looks like; a generic training-noise
+difference would not respect that pattern. The residual shortfalls, −0.006 and −0.015, are
+now well inside the pooled trainSD (0.031 and 0.029), i.e. **not detectable**.
+
+The shortfall closes by **86%** on `interactive` and **68%** on `presenter`.
+
+**Two secondary observations, both supporting.**
+
+* **trainSD tightens.** 0.041 → 0.024 (interactive) and 0.054 → 0.010 (passive), with
+  presenter flat at 0.020. Removing a channel the network had to reconcile against its own
+  intended one makes the *learner* more consistent, not just its mean better. Against the
+  §11 corollary — that six seeds did not shrink the spread — this is the first change in
+  this file that did.
+* **Per-cell ranking improves.** The `interactive` block stays UNSTABLE in both arms, but
+  `learned` goes from first in **6/9** cells under `profile` (losing `t0/s3000`, `t1/s1000`,
+  `t1/s2000` to `path_only_gcc` and `webrtc`) to **8/9** under `fixed` (losing only
+  `t0/s3000`). `presenter` and `passive` are 9/9 in both.
+
+### 15.2 The probe confirms it directly — the two probe modes become identical
+
+Source: `runs/probe-intent-{pp,fx}[-rebuild]/intent_probe.json`, 200 on-distribution
+decision contexts per training seed, K = 3 anchors, 3 training seeds. Two modes:
+**freeze-context** varies only the intent slots (breakers #1+#2); **`--rebuild`** rebuilds
+the whole observation per intent, which additionally admits breaker #3.
+
+| arm | `obs_norm` | freeze-context divergence [trainSD] | `--rebuild` divergence [trainSD] | difference |
+|---|---|---|---|---|
+| pp | `profile` | 0.1568 [0.0478] | 0.1331 [0.0273] | **−0.0237** |
+| **fx** | **`fixed`** | 0.1397 [0.0570] | 0.1397 [0.0570] | **0.0000** |
+| gl (reference) | `profile` | 0.1459 [0.0151] | — | — |
+
+**Under `fixed` the two modes agree to every printed digit, per seed** (0.1065 / 0.1070 /
+0.2055 in both). Rebuilding the observation for a different intent changes the policy's
+split by *nothing*, because the intent no longer reaches the per-path rows through the sRTT
+column. That is §10.2 row G's row-span-0.000 result, previously a numerical property of a
+freshly-built observation, now confirmed **end-to-end on trained policies**.
+
+Under `profile` the two modes differ by −0.024. Note the sign: rebuilding the observation
+*reduces* measured divergence, so the normalizer channel and the intended per-path channel
+are **partly cancelling**, not reinforcing. That is a more specific statement than §10.3's
+"the network must learn a product" and it explains the QoE cost directly — the network was
+spending capacity reconciling two correlated inputs that partially undo each other.
+
+### 15.3 What this changes
+
+| Claim | Before | After |
+|---|---|---|
+| Why per-path conditioning underperforms | §10.4.2/§10.4.4 measured it; **no explanation offered** | **The Variant A normalizer leak.** Closing it recovers +0.036/+0.033 (9/9, 8/9 paired cells) and leaves `passive` untouched (§15.1) |
+| Per-path conditioning is worse than global-only on QoE | Global equal-or-better at all three anchors (§10.4.2, §10.4.4) | **No longer supported.** fx (0.6296 / 0.7194 / 0.8205) vs gl at six seeds (0.6394 / 0.6926 / 0.8228): −0.010 / **+0.027** / −0.002 — mixed, all inside trainSD. The two schemes are at parity once the leak is closed |
+| The per-path deficit is a real sub-threshold effect (§10.4.4) | "weak evidence that per-path conditioning genuinely costs a little" | **Confirmed as real, and attributed** — it was the normalizer, not the 30 extra input dims |
+| `obs_norm: fixed` closes the channel exactly | Numerical only (§10.2 row G, untrained network) | **Confirmed on trained policies** — the freeze-context and rebuild probes coincide exactly (§15.2) |
+
+> **The recommendation for the chapter.** Variant A was chosen to keep `runs/prof2-*` a
+> valid baseline (§10.3), and that trade was correct — it saved a ~13 h retrain and the
+> baseline is still valid. But **`obs_norm: fixed` should now be the default for any
+> conditioned arm**, and §10.3's "if the conditioned policy underperforms, this is the
+> first thing to suspect" should be updated to "this *was* the cause, measured". The
+> chapter gains what it was missing: an explanation for its own negative result, and
+> per-path conditioning is restored from "empirically unjustified" (§10.4.3's verdict) to
+> "at parity with global-only on QoE, with a guarantee global-only does not have".
+
+**Caveats.** (i) 3 training seeds, not 6 — the pp and gl arms have six (§10.4.4), so the fx
+comparison against *those* is 3-vs-6 and only the fx-vs-pp delta is properly paired.
+(ii) The bar itself (§10.4.1) is still 3-seed and still noise-limited; "the shortfall
+closes" means the residual is undetectable, not zero. (iii) Mock only. (iv) The
+`interactive` block is UNSTABLE in both arms — `path_only_gcc` still takes `t0/s3000` —
+so `interactive` is the anchor where this scenario discriminates least reliably, and that
+did not change.
+
+---
+
+## 16. W4 — the regime × intent map (2026-07-31)
+
+`THESIS_BRIEF.md` §6's two-dimensional map: **rows** a network-harshness axis, **columns**
+the three intents, cell value "how much did the scheduler contribute here". Evaluation
+only, against `runs/prof2-{role}-s{1,2,3}` — each column uses that role's own
+matched-budget specialists, so **the nominal row reproduces §3.2 exactly** and is the
+grid's anchor check.
+
+**Rows** (`scripts/make_regime_configs.py` → `configs/regime_r{0..4}_*.yaml`). The two
+held-out configs `dynamic_ood_{mild,harsh}.yaml` differ from `dynamic.yaml` in the
+`dynamics:` block and nothing else, so the axis is built by interpolating those same six
+parameters between them (`churn_down_rate`, `regime_rate`, `regime_lo`, `burst_rate`,
+`burst_intensity`, `corr_intensity`). Topology, video, reward, `sac` and `run` are
+`dynamic.yaml`'s throughout, so **the only thing that varies down a column is the
+dynamics**. `dynamic.yaml` is not the exact midpoint of the two, so it is inserted as its
+own row rather than synthesised; r1 and r3 are the two half-way points.
+
+Artifacts: `runs/w4-r{0..4}_*-{interactive,presenter,passive}/ab_summary.json`, 3 training
+seeds × 3 evaluation seeds × 5 episodes = 9 cells each, 15 cells in the grid, 135 in total.
+
+### 16.1 Why the cell value is a difference and not the planned ratio
+
+The brief specifies `app_only`/`learned` as the cell value, and `TUNING_DYNAMICS.md` §4's
+nine reference points use it. **It does not survive this grid.** The ratio is only
+interpretable while both QoE means are positive, and they are not:
+
+| row / intent | `learned` | `app_only` | ratio |
+|---|---|---|---|
+| nominal–harsh / interactive | +0.2993 | −0.5970 | −1.994 |
+| harsh / presenter | −0.0392 | −1.0512 | **+26.795** |
+| harsh / interactive | −0.3685 | −1.3009 | +3.531 |
+
+A ratio of +26.8 is two negatives dividing, not a recovery. Every normalised form fails
+the same way — `(app_only − even)/(learned − even)` blows up too, because in the harsh row
+`learned` itself falls **below the even-split floor** (−0.369 vs +0.042). So the map's cell
+value is the **absolute scheduler contribution, `learned − app_only`**, which is defined
+everywhere, is the quantity the brief actually asks about, and is monotone in both axes.
+The ratio is still reported per cell in `scripts/thesis_figures.py regime-map`'s table for
+continuity with `TUNING_DYNAMICS.md` §4, with `nan` where `learned` ≤ 0.
+
+> **This is itself a finding about the reference points.** `TUNING_DYNAMICS.md` §4's
+> 0.09–0.98 range and its one sign-flipped entry (−1.10 on `default.yaml`) are the same
+> artifact seen once. The ratio is a usable summary only inside the regime where the
+> system works; it is not a coordinate to build a map on.
+
+### 16.2 The map
+
+Scheduler contribution `learned − app_only` (QoE). `*` = `learned` no longer ranks first
+in every cell of that block.
+
+| regime (row) | `even` loss | interactive | presenter | passive |
+|---|---|---|---|---|
+| mild (held-out) | 0.031 | 0.065 | 0.037 | 0.026 |
+| mild–nominal | 0.034 | 0.189 | 0.107 | 0.056 |
+| nominal | 0.039 | **0.415** \* | 0.278 | 0.127 |
+| nominal–harsh | 0.049 | 0.896 \* | 0.901 \* | 0.359 \* |
+| harsh (held-out) | 0.067 | 0.932 \* | **1.012** \* | 0.446 \* |
+
+The row coordinate is **measured, not modelled**: the `even` baseline's mean loss fraction
+in that cell — the direct observation of "does an even split overdrive the weakest live
+path". The brief suggests a residual-capacity formula; that would be an estimate, and this
+file does not report estimates.
+
+**The predicted shape holds on both axes.** Contribution rises monotonically down every
+column (mild → harsh: ×14 / ×27 / ×17) and monotonically across every row (passive →
+interactive) in the four rows where the system still works.
+
+### 16.3 The two axes are **not** separable — which the brief called the better outcome
+
+The intent spread within a row grows with harshness:
+
+| row | spread across the three intents | ratio to the mild row |
+|---|---|---|
+| mild | 0.065 − 0.026 = **0.039** | 1.0× |
+| nominal | 0.415 − 0.127 = 0.288 | 7.4× |
+| harsh | 1.012 − 0.446 = **0.566** | **14.5×** |
+
+**Intent strictness barely matters when the network is benign and dominates when it is
+harsh.** On the mild held-out env the scheduler is worth 0.026–0.065 QoE at *every* intent
+— an even split is survivable no matter how tight the deadline, because there is nothing
+to schedule around. On the harsh env the same three intents span 0.45 to 1.01. The two
+axes interact strongly and an additive reading of the marginals would be wrong.
+
+A second interaction, smaller but in the same direction: the **column ordering flips**.
+In rows r0–r2 the contribution is strictly `interactive > presenter > passive`; at r3 and
+r4 `presenter ≥ interactive` (0.901 vs 0.896, then 1.012 vs 0.932). That is not the
+scheduler doing better under `presenter` — it is `learned` under `interactive` having
+itself collapsed (−0.369 at r4), which compresses the gap it can open over `app_only`.
+
+### 16.4 Where the system breaks, stated plainly
+
+Per-cell ranking of `learned` (of 9 cells per block):
+
+| regime | interactive | presenter | passive |
+|---|---|---|---|
+| mild | 9/9 | 9/9 | 9/9 |
+| mild–nominal | 9/9 | 9/9 | 9/9 |
+| nominal | 8/9 | 9/9 | 9/9 |
+| nominal–harsh | **1/9** | 5/9 | 6/9 |
+| harsh | **0/9** | **0/9** | 3/9 |
+
+And the QoE behind it:
+
+| regime / intent | `learned` [trainSD] | `webrtc` | verdict |
+|---|---|---|---|
+| nominal–harsh / interactive | +0.2993 [0.104] | +0.4846 | `webrtc` wins |
+| harsh / interactive | **−0.3685** [0.051] | +0.3054 | `learned` is negative |
+| harsh / presenter | **−0.0392** [**0.339**] | +0.3526 | `learned` is negative, trainSD 0.339 |
+| harsh / passive | +0.3952 [0.171] | +0.4372 | `webrtc` wins |
+
+**Two rows beyond the training distribution and the headline claim fails.** On the harsh
+held-out env `learned` ranks first in **0 of 9** interactive cells, **0 of 9** presenter
+cells and 3 of 9 passive cells, and its mean is *negative* at two of three intents.
+Plain WebRTC-style GCC beats it on the mean in all three columns (+0.305 / +0.353 / +0.437
+against −0.369 / −0.039 / +0.395), and `path_only_gcc` (+0.098 / +0.266 / +0.409) beats it
+in all three too — i.e. the App agent is what breaks first, asking for a
+bitrate the network cannot carry, exactly as in §14.3's low-capacity collapse. trainSD
+rises with it, from 0.018–0.024 in the mild row to 0.051–0.339 in the harsh one: the
+learner is not merely worse out of distribution, it is **inconsistent** out of distribution.
+
+> **New supported claim.** The scheduler's contribution grows with network harshness and
+> with intent strictness, and the two interact (×14.5 spread growth). **New refutation:**
+> the headline "beats every heuristic" claim is bounded by the training distribution — it
+> holds on the nominal env and on a *milder* held-out env, and fails on a harsher one, in
+> 0/9 and 0/9 cells at two of three intents. §8's headline row should carry that bound.
+> This is consistent with §4.1 (D6), which found the harsh env uninformative for the DR
+> comparison because *both* arms went negative there; §16 is the same wall met from a
+> different direction, and it now has a per-cell ranking behind it rather than a note.
+
+**Caveats.** (i) Mock only; §8 caveat 4 applies. (ii) The rows move six dynamics
+parameters together, so "harshness" is a bundle, not a single physical quantity — the
+`even`-loss column is what makes it a measured axis rather than a label. (iii) The
+checkpoints are `dynamic.yaml`-trained throughout, so rows r0/r1 and r3/r4 are
+out-of-distribution *evaluation*; nothing here says what a policy trained at r4 would do.
+(iv) The r4 blocks have trainSD up to 0.339 against contributions of order 1.0, so the
+harsh row's *ordering* is solid but its *values* are soft.
+
+Figure: `p2eval_regime_map.png` — (a) the heatmap above with the ranking failures marked,
+(b) the same data against the measured `even`-loss axis, which is where the
+non-separability is visible. From `scripts/thesis_figures.py regime-map`.
+
+---
+
+## 17. Five evaluation-only closures (2026-07-31)
+
+Five gaps that Chapter 5 carried and that needed no training: the quantitative form of the
+churn-reallocation claim, the permutation-equivariance measurement, the mock↔NS-3 parity
+check as a reported result, the minimum detectable effect behind the conditioning null, and
+the mid-call intent switch. All are evaluation-only against artifacts already on disk, apart
+from §17.3 which runs the NS-3 self-test.
+
+### 17.1 The reallocation claim — the obvious statistic is vacuous, and two others are not
+
+`scripts/reallocation_check.py` → `runs/reallocation.json`. Reads `traces.learned` from the
+81 cells of `runs/ab-prof2-ev*-tr*`; no simulation.
+
+**The statistic the brief asked for cannot fail.** Mean split weight on a path whose
+`path_loss` has saturated at 1.0 is **exactly 0.000** across 35,433 down-path frames in all
+three intents — but `PathAgent.to_split` zeroes inactive paths by construction
+(`src/rl/path_agent.py`), so the number measures the masked softmax, not the policy. It is
+worth reporting as the end-to-end implementation check it is, and worth **not** reporting as
+behavioural evidence.
+
+**What is not forced** is where the displaced bytes go and whether the path is taken back.
+Shares below are relative to an even split over the *live* set (`split × n_live`), because
+with fewer paths live every share inflates mechanically.
+
+| intent | events | recovered to 90% of baseline | settling | rel. share at +30 frames | tilt ρ [trainSD] |
+|---|---|---|---|---|---|
+| interactive | 123 | 82.9% [trainSD 0.048] | 2.8 frames (0.09 s) | 1.112 [0.019] | **+0.075** [0.130] |
+| presenter | 123 | 88.4% [0.035] | 3.0 frames (0.10 s) | 1.083 [0.037] | **+0.016** [0.125] |
+| passive | 123 | 88.6% [0.025] | 3.2 frames (0.11 s) | 1.018 [0.027] | **+0.221** [0.047] |
+
+**Recovery is supported and is the real content of the figure.** A recovered path is back to
+90% of its own pre-outage share within **3 frames (0.1 s)** in 83–89% of the 123 churn
+events, and ends the horizon slightly *above* baseline (1.02–1.11×). Nothing in the
+architecture forces this: a policy that abandoned recovered paths would read ~0 here forever
+and would be silently wasting capacity. The claim the chapter should make from
+`p2eval_path_mechanism.png` is therefore about **recovery latency**, which is measured, not
+about the zero during the outage, which is a mask.
+
+**Delay-aware displacement is *not* supported at two of three intents — a negative.** The
+correlation between a live path's share *gain* during someone else's outage and its negated
+sRTT is +0.075 [trainSD 0.130] and +0.016 [0.125] at `interactive` and `presenter`: both
+well inside their own spread, i.e. **not detectable**. Only `passive` clears it
+(+0.221 [0.047]). So during a churn event the freed bytes are redistributed roughly in
+proportion to what was already there, not preferentially toward the faster paths, at exactly
+the two intents that price delay most. This is a specific, cheap-to-state limitation of the
+learned scheduler and it is consistent with §7.3, where delay-weighted allocation was the
+variable that separated NS-3 transfer and the mock could not see it.
+
+### 17.2 Permutation equivariance — 36,000 trials, deviation at float32 noise
+
+`scripts/perm_equivariance.py` → `runs/perm-equivariance.json`. Three trained checkpoints
+(`runs/dyn-s{1,2,3}`) × 200 on-distribution contexts × 60 random permutations = **36,000
+trials**, matching the scale of Chapter 4's 32,256-trial discrete test. Permutations are
+drawn over the full path set so the liveness mask permutes with the rows, which is the case
+that matters under churn.
+
+| quantity | s1 | s2 | s3 | worst |
+|---|---|---|---|---|
+| split, max component deviation | 3.58e-07 | 4.92e-07 | 3.58e-07 | **4.92e-07** |
+| split, mean deviation | 5.59e-08 | 7.14e-08 | 5.59e-08 | — |
+| critic, max value deviation | 1.53e-05 | 1.53e-05 | 1.53e-05 | **1.53e-05** |
+
+Both are float32 round-off: the critic's 1.5e-05 sits on values of |Q| ≈ 74 and is
+**9.8e-06 of the between-context spread** of Q, i.e. the value function does not move. The
+policy is equivariant and the Deep Sets critic invariant, on *trained* networks and
+on-distribution, where `tests/test_scoring_agent.py` checked one permutation of one randomly
+initialised critic. This is now a measurement rather than a unit test.
+
+### 17.3 Mock ↔ NS-3 parity, reported as a result
+
+`scripts/parity_check.py --config configs/dynamic.yaml --mechanisms`, even split at
+1500 kbps, no agents. All checks pass.
+
+| scenario | meanLoss | frame expiry |
+|---|---|---|
+| **mock**, full dynamics | 0.148 | 0.000 |
+| ns3 static tcp / udp | 0.000 / 0.000 | 0.000 / 0.000 |
+| ns3 dynamic tcp / udp | 0.190 / 0.200 | 0.000 / 0.016 |
+| ns3 churn only, tcp | 0.219 | 0.000 |
+| ns3 regime only, tcp | 0.000 | 0.000 |
+| ns3 burst only, tcp | 0.000 | 0.000 |
+
+Two things worth carrying into the thesis. The two bodies are in the **same loss regime**
+under a neutral policy — 0.148 mock against 0.190 NS-3, a gap of 0.042 inside the 0.15 band
+the guard allows — which is the parity claim, and it is behavioural rather than
+frame-identical because the two draw from independent RNG streams. And the mechanism
+decomposition says the loss regime is **almost entirely churn**: churn alone produces 0.219
+loss while regime shifts and bursts alone each produce **0.000** at this offered rate. They
+reduce capacity but not below what an even split at 1500 kbps demands, so they only bite in
+combination or under a policy driving a higher rate. That bounds what the "four
+non-stationary mechanisms" phrase should be taken to mean.
+
+### 17.4 The minimum detectable effect behind the conditioning null
+
+`scripts/mde.py` → `runs/mde.json`. Two arms of `n = 6` training seeds, training seed as the
+unit of replication, α = 0.05, power 0.80, Student-`t` with df = 2n − 2 = 10 (the normal
+approximation understates the constant at this `n` and is reported alongside).
+
+| eval intent | trainSD pp / gl | pooled σ | **MDE** | observed pp − gl | pp, gl vs bar |
+|---|---|---|---|---|---|
+| interactive | 0.028 / 0.041 | 0.035 | **0.063** | −0.052 | −0.048 / +0.004 |
+| presenter | 0.030 / 0.057 | 0.045 | **0.082** | +0.014 | −0.012 / −0.027 |
+| passive | 0.035 / 0.059 | 0.048 | **0.087** | −0.007 | +0.007 / +0.013 |
+
+**The design cannot resolve the effects it is being asked about.** The MDE is
+**0.063–0.087 QoE**; every margin the chapter compares against is smaller — the specialist
+margins in the §10.4.1 transfer matrix span 0.002–0.048, and the largest conditioned-vs-bar
+margin anywhere in §10.4.4 is 0.048. So "no difference detected" is the correct report and
+it is **uninformative about differences below ~0.07 QoE**, which is all of them. Three
+consequences:
+
+* §10.4.4's parity claim must be quoted with this number. It is a null with a stated
+  resolution, not evidence of equivalence, and the resolution is coarser than the question.
+* It explains §10.4.1 in the same breath: the specialists failed to separate from each other
+  for the same reason, so the bar was noise-limited before the conditioned arms met it.
+* It bounds §15 from the other side. The normalizer effect (+0.036 / +0.033) is *below* this
+  MDE and was still detected — because §15 is a **paired** comparison on matched cells, where
+  this is an unpaired comparison of two independently trained arms. The pairing is what
+  bought the resolution, and that is the methodological point worth carrying.
+
+### 17.5 Changing the intent mid-call — the argument for conditioning the chapter never made
+
+`scripts/intent_switch.py` → `runs/intent-switch-{i2p,p2i}.json`, figure
+`p2eval_intent_switch.png` via `scripts/thesis_figures.py intent-switch`. The intent flips at
+frame 450 of 900 (15 s into a 30 s call). Three arms, 3 conditioned checkpoints
+(`intent-gl-s{1,2,3}`) or 3 specialists × 3 evaluation seeds; **the world's intent changes for
+every arm** — reward, deadline and observation normalizers all move — and only the
+conditioned arm can observe it. Post-switch QoE is scored under the post-switch reward, with
+the window straddling the switch dropped.
+
+| direction | conditioned | specialist (pre-switch) | oracle (post-switch) | cond − spec |
+|---|---|---|---|---|
+| `interactive → passive` (relaxes) | 0.8226 [trainSD 0.042] | 0.8028 [0.008] | 0.7966 [0.017] | **+0.020** |
+| `passive → interactive` (tightens) | **0.5827** [trainSD **0.035**] | 0.2622 [**0.311**] | 0.4159 [**0.293**] | **+0.321** |
+
+**The two directions are not symmetric, and only one of them is an argument.** Relaxing the
+deadline costs a policy that cannot see the change essentially nothing: +0.020, inside the
+conditioned arm's own trainSD of 0.042. That is the expected direction — a controller tuned
+for a strict budget is merely conservative under a loose one. **Tightening is where
+conditioning earns its keep.** The pre-switch specialist's delivered latency spikes to
+≈1100 ms against a 180 ms deadline and takes ~10 s to drain; the conditioned policy's stays
+flat at ≈50 ms and never crosses the new deadline at all.
+
+**Read the margin honestly.** +0.321 against the specialist's own trainSD of 0.311 is about
+1σ, so it does *not* clear this file's decision rule on the mean. What does clear it is the
+**consistency**: the conditioned arm's trainSD is **0.035 against 0.311 and 0.293**, an order
+of magnitude tighter, and its worst training seed (+0.556) beats the specialist's *mean*
+(+0.262) and the oracle's (+0.416). The defensible claim is therefore about reliability under
+a mid-call intent change, not about the mean.
+
+**The mechanism is the split, not the rate.** Post-switch the conditioned policy runs a
+*higher* target bitrate than the pre-switch specialist (≈2800 against ≈2350 kbit/s) while
+delivering ≈20× lower latency. A higher offered rate with lower delivered delay cannot come
+from rate control; it has to come from where the bytes are placed. This is the most direct
+behavioural evidence in this file that the intent reaches the allocation decision, and it is
+the operational case for conditioning that the fixed-intent experiments structurally cannot
+make: with the intent fixed for a whole call, a deployment can load the right specialist at
+setup and pay nothing.
+
+**Caveats.** (i) Mock only — `set_intent` is mock-only by construction, since the NS-3 body
+takes its deadline as a process-start argument. (ii) Three conditioned seeds against three
+specialist seeds; the global-only arm has six, so this uses the first three for a matched
+comparison. (iii) The switch is a step, not a ramp; a ramped intent is untested. (iv) The
+`oracle` arm is a *lower* bound on weight-swapping, not an upper one — it also lived through
+the pre-switch half, so it carries the same queue state, which is why it too spikes (≈530 ms)
+where a call that had started under the post-switch intent would not.
+
+### 17.6 What these five change
+
+| Claim | Status |
+|---|---|
+| Traffic is withdrawn from a path taken down by churn | **Supported but forced** — exactly 0.000 over 35,433 down-path frames, and enforced by the masked softmax. An implementation check, not behavioural evidence (§17.1) |
+| The scheduler takes a recovered path back | **Supported, new** — 90% of pre-outage share within 3 frames (0.1 s) in 83–89% of 123 churn events, ending slightly above baseline (§17.1) |
+| Bytes freed by an outage go preferentially to faster paths | **Not supported at 2 of 3 intents** — tilt ρ +0.075 [0.130] and +0.016 [0.125], inside trainSD; only `passive` clears it (+0.221 [0.047]) (§17.1) |
+| The split is permutation-equivariant and the critic invariant | **Supported at 36,000 trials on trained networks** — max deviation 4.9e-07 (split) and 1.5e-05 on \|Q\| ≈ 74 (critic), both float32 noise (§17.2) |
+| The mock and NS-3 bodies are in the same loss regime | **Supported** — 0.148 vs 0.190 under a neutral policy, inside the 0.15 guard band; and the regime is almost entirely churn, with regime shifts and bursts each producing 0.000 alone (§17.3) |
+| One conditioned policy matches three specialists | **Unchanged, and now with its resolution stated** — MDE 0.063–0.087 QoE against effects of 0.002–0.048, so the null cannot resolve the question either way (§17.4) |
+| Conditioning is worth having operationally | **Supported for mid-call intent change, in one direction** — tightening: trainSD 0.035 vs 0.311, worst conditioned seed above the specialist mean, latency 50 ms vs 1100 ms against a 180 ms deadline. Relaxing: no measurable difference (§17.5) |
+
+---
+
+## 18. minRTT — the comparison set now contains a rule we did not write (2026-07-31)
+
+Every fixed scheduling rule in §3.2's table was one of our own construction (`even`, `single`,
+`proportional`, `random`), with `webrtc` the only external comparison point and its bitrate
+driver, not its scheduler, doing the distinguishing. **minRTT** — the default scheduler in
+essentially every Multipath TCP and Multipath QUIC implementation — was absent, and its
+absence is the first thing a transport reader checks.
+
+**Implementation** (`src/train/evaluate.py::_min_rtt`, guarded by `tests/test_minrtt.py`).
+The reference rule is packet-level: send the next packet on the lowest-sRTT path with
+congestion-window space, move to the next-lowest when that window is exhausted. As a
+per-frame split that is a **greedy fill in ascending sRTT, each path up to its own window**.
+Collapsing it to "all bytes on the lowest-sRTT path" would make it a relabelled `single` and
+would understate it, because real minRTT spreads once a window binds. `cwnd` is a BDP proxy
+in bytes on **both** backends (`dataplane.py`, `realtime_mpquic.cc`), so the rule reads the
+same quantity on either body. Frames larger than the total window have the residue spread in
+proportion to the windows rather than dropped, since a real sender queues it.
+
+**Graded** by re-running the three diagonal cells of D2b, everything else identical:
+`runs/ab-prof2-ev{intent}-tr{intent}`, 3 training × 3 evaluation seeds × 5 episodes.
+
+| policy | interactive | presenter | passive |
+|---|---|---|---|
+| `learned` | **0.6352** [0.019] | **0.7192** [0.018] | **0.8095** [0.023] |
+| `path_only_gcc` | 0.5737 | 0.6074 [0.009] | 0.6770 [0.006] |
+| `webrtc` | 0.5699 | 0.6005 | 0.6669 |
+| **`minrtt`** | **0.4964** | **0.5339** | **0.5593** |
+| `single` | 0.4559 | 0.4962 | 0.5119 |
+| `proportional` | 0.2381 | 0.2749 | 0.3324 |
+| `even` | 0.1263 | 0.1576 | 0.2231 |
+
+**Three findings, and none of them changes the headline.**
+
+1. **The headline claim survives the field's own scheduler.** `learned` leads `minrtt` by
+   **+0.139 / +0.185 / +0.250** against trainSD 0.018–0.023 — seven to eleven times the spread,
+   and a larger margin than over any non-ablation comparison point. Per-cell ranking is
+   unchanged from §3.2 (`interactive` 8/9 with the one loss still to `path_only_gcc`,
+   `presenter` and `passive` 9/9); minRTT takes **no** cell.
+2. **minRTT is the strongest of the five fixed rules**, beating `single` by 0.038–0.048 and
+   `proportional` by 0.227–0.259 under a common bitrate driver. This is the point of adding it:
+   the previous best fixed rule in the table was one we wrote, so the comparison is now
+   against a better opponent, and "beats the rules we wrote" has become "beats the rule the
+   field deploys".
+3. **It is nonetheless beaten by `webrtc`** (0.570/0.601/0.667 against 0.496/0.534/0.559), and
+   the two differ in their *bitrate controller* rather than their scheduler — `webrtc` runs
+   GCC, `minrtt` the reactive goodput heuristic shared by the fixed rules. The honest reading
+   is that for a non-learning system on this scenario the **rate half matters more than the
+   split half**, which is consistent with §3.2's ablation ordering and with §16.4's finding
+   that the App agent is what breaks first out of distribution.
+
+**What it does not cover.** BLEST and ECF, the standard research refinements of minRTT, are
+still absent. Both are fixed rules over quantities already in the observation, but each needs
+its own send-time model to be implemented faithfully rather than guessed, so they are a
+larger job than this was and are not claimed here.
+
+**Caveat on the translation.** minRTT is defined per packet and this is a per-frame split, so
+the rule is an adaptation rather than the reference implementation. The adaptation is stated
+in full above and in the docstring, and the unit tests pin the four properties that
+distinguish it from the baselines either side of it (prefers low sRTT, spreads when a window
+binds, never allocates to a churned path, degrades to an even split). A reader who disagrees
+with the translation can see exactly what was assumed.

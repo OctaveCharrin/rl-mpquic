@@ -410,9 +410,65 @@ def _check_arm(parser, label: str, app: List[str], path: List[str]) -> None:
         )
 
 
+# Everything that defines the *problem* rather than the *learner*. Two arms may
+# differ freely outside this set (that is what --config-b is for); inside it they
+# must agree, or the two arms are not comparable. `sac` and the run bookkeeping
+# (`seed`, `episodes`, `out_dir`) are excluded by construction -- they are the
+# learner side. `path_arch` is excluded too: it changes the policy network, not
+# the environment, and W5 compares exactly that.
+_ENV_FIELDS = (
+    "paths", "video", "transport", "dynamics", "intent", "weights",
+    "fps", "episode_seconds", "app_period_s", "warmup_s", "deadline_ms",
+    "cap_mbps", "use_learned_vmaf", "learned_vmaf_model",
+)
+# ...with one carve-out inside `intent`. `obs_norm` selects which constant the
+# *observation* divides sRTT by (`realtime_env._refresh_obs_norms`); it never
+# touches the reward, the deadline or the dynamics, so like `path_arch` it is a
+# learner-side choice and two arms may differ in it. The `obs_norm: fixed` arm
+# (RESULTS.md §10.3) exists precisely to be A/B'd against the `profile` one, and
+# each side must be evaluated under the normalizer it was trained with.
+_ENV_FIELD_EXEMPT = {"intent": ("obs_norm",)}
+
+
+def _env_repr(cfg, field: str) -> str:
+    """``repr`` of one env field with its learner-side sub-fields blanked out."""
+    value = getattr(cfg, field)
+    exempt = _ENV_FIELD_EXEMPT.get(field)
+    if not exempt:
+        return repr(value)
+    import copy
+
+    value = copy.copy(value)
+    for name in exempt:
+        setattr(value, name, "<exempt>")
+    return repr(value)
+
+
+def _check_same_env(parser, cfg_a, cfg_b, name_a: str, name_b: str) -> None:
+    """Refuse to compare two arms that were graded on different environments."""
+    diffs = [
+        f"  {f}:\n    {name_a}: {getattr(cfg_a, f)!r}\n    {name_b}: {getattr(cfg_b, f)!r}"
+        for f in _ENV_FIELDS
+        if _env_repr(cfg_a, f) != _env_repr(cfg_b, f)
+    ]
+    if diffs:
+        parser.error(
+            f"--config-b changes the environment, not just the learner, so the two arms "
+            f"would not be measured on the same problem:\n" + "\n".join(diffs)
+        )
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default="configs/dynamic.yaml", help="YAML config path")
+    p.add_argument("--config-b", default=None,
+                   help="YAML config for arm B (default: same as --config). Needed when the "
+                        "two arms differ in LEARNER architecture -- e.g. dynamic.yaml "
+                        "(critic_layernorm: true) vs dynamic_plain.yaml (false) -- since a "
+                        "checkpoint only loads into the network shape it was trained with. "
+                        "The environment half of the two configs must match exactly, or the "
+                        "arms would not be measured on the same problem and the paired delta "
+                        "would be meaningless; that is enforced below.")
     p.add_argument("--profile", default=None,
                    help="role profile (interactive|presenter|passive); overrides config")
     p.add_argument("--backend", choices=["mock", "ns3"], default="mock")
@@ -441,6 +497,12 @@ def main() -> None:
         _check_arm(p, "B", args.app_b, args.path_b)
 
     cfg = load_config(args.config, profile=args.profile)
+    cfg_b = cfg
+    if args.config_b is not None and args.config_b != args.config:
+        if args.app_b is None:
+            p.error("--config-b is only meaningful in compare mode (--app-b/--path-b)")
+        cfg_b = load_config(args.config_b, profile=args.profile)
+        _check_same_env(p, cfg, cfg_b, args.config, args.config_b)
     out_dir = args.out or os.path.join("runs", "ab-" + time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(out_dir, exist_ok=True)
     ulv = args.learned_vmaf or None
@@ -455,10 +517,10 @@ def main() -> None:
     sets.append((args.label_a, agg_a))
     if args.app_b is not None:
         agg_b = _run_set(
-            cfg, label=args.label_b, app_ckpts=args.app_b, path_ckpts=args.path_b,
+            cfg_b, label=args.label_b, app_ckpts=args.app_b, path_ckpts=args.path_b,
             seeds=args.seeds, episodes=args.episodes, backend=args.backend,
             out_dir=out_dir, use_learned_vmaf=ulv,
-            config_path=args.config, profile=args.profile,
+            config_path=args.config_b or args.config, profile=args.profile,
         )
         sets.append((args.label_b, agg_b))
 

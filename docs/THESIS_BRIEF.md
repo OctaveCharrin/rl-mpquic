@@ -97,18 +97,36 @@ will be read from the thesis side, translate:
 
 So you can tell when a change invalidates prose that already exists:
 
+So you can tell when a change invalidates prose that already exists. **Statuses updated
+2026-07-29**, after the W-series and D4b/D7 landed; the thesis prose has been edited to match,
+so the "now" column is what Chapter 5 currently says.
+
 1. The learned pair beats every baseline under all three intents, ranking stable, margins
-   10.7–20.4% (`RESULTS.md` §3). **Stated in the thesis.**
+   10.7–20.4% (§3). → **Holds, re-derived at 3 seeds** (§3.2). Thesis now quotes the `webrtc`
+   margin (11.5/19.8/21.4%) for "beats every heuristic" and the `path_only_gcc` margin
+   (10.7/18.4/19.6%) for "beats both ablations", since `path_only_gcc` is an ablation.
 2. Policies behave differently per intent — latency and bitrate rise monotonically as the
-   role relaxes. **Stated.**
-3. The scheduler's value scales with intent strictness (`app_only` at 39/55/81%). **Stated.**
+   role relaxes. → **Holds** (§3), and the conditioned policy reproduces the ordering
+   *continuously* (§10.4.5).
+3. The scheduler's value scales with intent strictness (`app_only` at 39/55/81%). → **Holds**;
+   thesis now quotes the 3-seed figures **35/61/84%** (§3.2).
 4. Ranking transfers zero-shot to NS-3; absolute QoE does not; `single` inverts (§7).
-   **Stated.**
-5. Intent-transfer diagonal fails for `passive` (§3.1). **Stated, honestly, as a refutation.**
+   → **Split three ways** (§7.1, §7.2). Transfer **REFUTED** — 3 of 6 seeds, and mock rank is
+   uncorrelated with NS-3 rank (ρ = −0.086). The other two halves confirmed and strengthened.
+   Chapter 5's NS-3 section was rewritten around this; it is now one of the chapter's stronger
+   results rather than a caveat.
+5. Intent-transfer diagonal fails for `passive` (§3.1). → **REFUTED as stated** (§10.4.1). The
+   passive diagonal still loses, but so does presenter's and neither clears `trainSD`. Thesis
+   now says role specialization is *not detectable* at three seeds.
 6. Domain randomization is negative on the nominal env; attention pool is n.s. with a seed
-   collapse. **Stated as ablations.**
+   collapse. → **Holds, and DR is now negative on the held-out axis too** (−0.033, 9/9, §4.1).
 7. The governing quantity is headroom heterogeneity, not staticness (`TUNING_DYNAMICS.md`).
-   **Stated — this replaced the thesis's earlier, wrong "static vs dynamic" framing.**
+   → **Holds.**
+
+Three claims were **added** to the thesis from this repo since the list was written: one
+conditioned policy reaches parity with the specialists (§10.4.2/§10.4.4); the `scoring` path
+head is load-bearing, with `flat` scoring first in 0/9 cells (§12); and DroQ/PER have no
+measurable effect (§13, §13.1).
 
 If you overturn any of these, say so loudly; the thesis text will need editing.
 
@@ -155,20 +173,24 @@ and a two-arm behavioral experiment (this repo, W2).
 beats the per-intent specialists on all three intents. The bar is **not the diagonal** of the
 transfer matrix — it is the **best entry in each column** (`RESULTS.md` §3.1):
 
+> **SUPERSEDED 2026-07-29 — see `RESULTS.md` §10.4.1.** The bar below came from single-seed
+> cells, one of which had double the training budget. The current bar, re-derived from D2b at
+> three matched-budget seeds, is **0.6352 / 0.7348 / 0.8182**, all three held by the
+> `interactive`-trained policy. Quote that one. The reasoning about *which* entry is the bar
+> (column maximum, not diagonal) is unchanged and is the part that matters.
+>
+> The "plausible free win on `passive`" argument below is **also gone**. At three seeds no
+> margin in the transfer matrix clears `trainSD`, so role specialization is not detectable at
+> all and the `b_latency: 0.1` story was a single-seed artifact. This *helps* W1 — a
+> conditioned policy has less to lose than the matrix suggested — but the result must be
+> claimed as **parity**, not superiority. W1 has since landed exactly there (`RESULTS.md`
+> §10.4.2, §10.4.4).
+
 | Evaluation intent | Bar | Held by |
 |---|---|---|
 | `interactive` | **0.6361** | the `interactive` specialist |
 | `presenter` | **0.7355** | the `presenter` specialist |
 | `passive` | **0.8276** | the **`presenter`** specialist — *not* the passive one |
-
-The third row is the opportunity. The `passive` specialist loses its own column on 3/3 seeds
-because `b_latency: 0.1` prices delay too weakly to generate training gradient. A conditioned
-policy trained across randomized intents sees strict-intent episodes too, so it should not
-fall into that lazy optimum — this is a *plausible free win*, and it is the cleanest possible
-argument for conditioning over specialization.
-
-**Re-derive these three numbers from D2b's matched-budget matrix before treating them as
-final.** The current ones come from single seeds, one of which had double the budget.
 
 ### T3 — Value obeys a mechanistic law, not a scenario label
 
@@ -322,6 +344,23 @@ into the split. Anything appended to `glob` alone is broadcast identically to ev
 it shifts every logit by the same amount, and the softmax is invariant to that. **A policy
 conditioned only through `glob` will consume the intent and produce a bit-identical split.**
 
+> **CORRECTED 2026-07-29 — the sentence in bold above is false for the deployed architecture.
+> See `RESULTS.md` §10.2 (three measured premise violations) and §10.4.3 (the trained-policy
+> measurement).** The softmax identity is untouched; what fails is its *antecedent*, that
+> global-only conditioning shifts every logit by the same constant. Three things break it: the
+> `tanh` squash before the softmax, the shared encoder being an MLP over the *concatenation*
+> `glob ⊕ pathᵢ` rather than an additively separable scorer, and the Variant A normalizer
+> (§3.1), which is itself part of the intent and divides a per-path column. Measured on trained
+> policies the `glob`-only arm's divergence is **0.146**, not 0, with only 29% of its logit
+> perturbation in the common mode the softmax discards.
+>
+> **Do not treat the `glob`-only arm as a null control.** It is a working policy — it matched
+> the specialists on 3/3 roles and *outscored* the per-path arm at two of three (§10.4.2). The
+> exact claim survives only for **additively separable** scorers, where it holds to 3.8e-09.
+> Everything below about routing the intent into the per-path rows still stands, but as an
+> argument about which routing carries a *guarantee*, not about which one performs better —
+> per-path conditioning costs 30 input dims and has not paid for them on any axis measured.
+
 So W1 must inject the intent in **both** places:
 
 - **App agent** (`build_app_obs`): append the intent features. The app agent's action is a
@@ -388,9 +427,11 @@ clean run in this repo and carries no result in either direction.
 
 W1 succeeds if, on the dynamic scenario with 3 training seeds:
 
-1. **Beats the bar** of §2/T2 — 0.6361 / 0.7355 / 0.8276 (re-derived from D2b) — or comes
-   within `trainSD` of it on the two columns where the specialist is genuinely strong, and
-   **beats** it on `passive`.
+1. **Beats the bar** of §2/T2 — **0.6352 / 0.7348 / 0.8182**, as re-derived from D2b
+   (`RESULTS.md` §10.4.1) — or comes within `trainSD` of it. The original text required a
+   *win* on `passive`; that requirement is dropped, because the specialist there is not
+   measurably weaker than the others (see the superseded note in §2/T2). Parity on all three
+   is the criterion, and it is met (§10.4.2, §10.4.4).
 2. **Ranking stable**: `learned` first in every evaluation cell, in every intent column.
 3. **Behaves like the specialists**: latency and bitrate rise monotonically as the intent
    relaxes, matching the 49/58/93 ms and 2626/3304/3400 kbps pattern of `RESULTS.md` §3.

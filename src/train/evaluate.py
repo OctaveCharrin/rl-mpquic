@@ -21,6 +21,8 @@ Baselines:
 * ``even``        — split every frame equally across paths.
 * ``single``      — send the whole frame on the highest-throughput path.
 * ``proportional``— split in proportion to recent per-path throughput.
+* ``minrtt``      — the MPTCP/MPQUIC default: fill paths in ascending smoothed
+  RTT, each up to its congestion window.
 * ``random``      — a fresh uniform-over-simplex split every frame (seeded).
 * ``learned``     — the trained App + Path agents, acting deterministically.
 
@@ -157,6 +159,68 @@ def _proportional(obs: FrameObs, target: float) -> np.ndarray:
     if thr.sum() <= 0.0:
         return (m / m.sum()).astype(np.float32)
     return (thr / thr.sum()).astype(np.float32)
+
+
+def _min_rtt(cfg) -> SplitFn:
+    """minRTT: the default scheduler in Multipath TCP and Multipath QUIC.
+
+    The reference rule is packet-level -- send the next packet on the lowest-sRTT
+    path that has congestion-window space, and move to the next-lowest once that
+    path's window is exhausted. Translated to a per-frame *split*, that is a
+    greedy fill in ascending sRTT, each path taking up to its own available
+    window until the frame's bytes are placed. This is the honest translation:
+    collapsing it to "all bytes on the lowest-sRTT path" would make it a
+    relabelled ``single`` and would understate it, because real minRTT does
+    spread once the window binds.
+
+    ``cwnd`` is a bandwidth-delay-product proxy in **bytes** on both backends
+    (``dataplane.py`` for the mock, ``realtime_mpquic.cc`` for NS-3), so the rule
+    reads the same quantity on either body.
+
+    Degenerate cases follow the reference implementations: a frame larger than the
+    total available window has its residue spread in proportion to the windows
+    rather than dropped, because a real sender queues it.
+    """
+    fps = float(cfg.video.fps)
+
+    def fn(obs: FrameObs, target: float) -> np.ndarray:
+        n = obs.num_paths
+        m = _active_mask(obs)
+        srtt = np.asarray(obs.srtt_ms, dtype=np.float64)
+        cwnd = np.clip(np.asarray(obs.cwnd, dtype=np.float64), 0.0, None) * m
+        # Frame payload in bytes: kbit/s -> bytes per frame.
+        frame_bytes = max(float(target), 0.0) * 1000.0 / 8.0 / max(fps, 1e-9)
+
+        live = np.where(m >= 0.5)[0]
+        if live.size == 0:
+            return (np.ones(n, dtype=np.float64) / n).astype(np.float32)
+
+        def _even_over_live() -> np.ndarray:
+            out = np.zeros(n, dtype=np.float64)
+            out[live] = 1.0 / live.size
+            return out.astype(np.float32)
+
+        if cwnd[live].sum() <= 0.0 or frame_bytes <= 0.0:
+            return _even_over_live()
+
+        # Greedy fill in ascending sRTT, each path up to its own window.
+        order = live[np.argsort(srtt[live], kind="stable")]
+        alloc = np.zeros(n, dtype=np.float64)
+        remaining = frame_bytes
+        for i in order:
+            if remaining <= 0.0:
+                break
+            take = min(cwnd[i], remaining)
+            alloc[i] = take
+            remaining -= take
+
+        if remaining > 0.0:  # frame exceeds the total window: queue, do not drop
+            alloc[live] += remaining * cwnd[live] / cwnd[live].sum()
+
+        total = alloc.sum()
+        return (alloc / total).astype(np.float32) if total > 0.0 else _even_over_live()
+
+    return fn
 
 
 def _timed(fn, *args):
@@ -463,6 +527,9 @@ def run_evaluation(
         "even": (bitrate_heur, _even_split),
         "single": (bitrate_heur, _single_best),
         "proportional": (bitrate_heur, _proportional),
+        # minRTT: what every deployed MPTCP/MPQUIC stack schedules with. The
+        # comparison set otherwise contains only rules we wrote ourselves.
+        "minrtt": (bitrate_heur, _min_rtt(cfg)),
         "random": (bitrate_heur, _random_split(seed)),
         # WebRTC-style baseline: GCC bandwidth estimate + proportional multipath
         # split (the closest standard scheduler to a real deployment). Each GCC
