@@ -26,17 +26,6 @@ Usage (matching the rl-mpquic call site exactly):
         delay_ms=30.0,         # one-way delay: pass aggregate_RTT / 2
         jitter_ms=8.0,         # interarrival jitter / latency std-dev, ms
     )
-
-Units / argument notes for callers in rl-mpquic:
-  - ``bitrate_kbps``: App action ``target_bitrate_kbps``.
-  - ``loss_pct``: App state ``packet_loss`` in **percent [0, 100]**. If your
-    simulator reports a fraction in [0, 1], multiply by 100 before calling.
-  - ``delay_ms``: ONE-WAY delay. The grid's delay axis is one-way (netem), while
-    rl-mpquic's transport state reports an aggregate RTT, so pass ``rtt / 2``.
-  - ``jitter_ms``: App state ``jitter_ms`` (RFC 3550-style interarrival jitter).
-
-For fast training loops use :meth:`vmaf_batch`, which takes an ``(n, 4)`` array
-with columns in the fixed order ``[bitrate_kbps, loss_pct, delay_ms, jitter_ms]``.
 """
 
 from __future__ import annotations

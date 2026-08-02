@@ -1,34 +1,6 @@
 #!/usr/bin/env python3
 """Minimum detectable effect for the intent-conditioning parity claim.
 
-`docs/RESULTS.md` §10.4.4 and the thesis's Table 5.5 report that a single
-conditioned policy matches the best per-intent specialist "with no margin
-distinguishable from zero". That is a null, and a null without a resolution is
-not a claim: "we found no difference" only means something alongside "we would
-have found a difference larger than X".
-
-This computes X. **No simulation is run**; it reads the `train_std` that
-`ab_eval.py` already writes into every `ab_summary.json`.
-
-Design: two independent arms of `n` training seeds each, compared on their mean
-QoE, evaluated on the same grid of evaluation seeds. Treating the training seed
-as the unit of replication -- which is the whole point of `trainSD` -- the
-detectable difference at significance `alpha` and power `1 - beta` is
-
-    MDE = (t_{1-alpha/2, df} + t_{1-beta, df}) * sigma_pooled * sqrt(2/n),
-    df  = 2n - 2
-
-with `sigma_pooled` the pooled training-seed spread of the two arms being
-differenced, exactly as the thesis's `sigma` column defines it. The normal
-approximation (1.96 + 0.84 = 2.80) understates the constant badly at n = 6, so
-the t quantiles are used and both are reported.
-
-The number to compare X against is the size of the effects the chapter cares
-about: the specialist margins in its own transfer matrix, which run 0.002-0.048.
-If X lands above them, the honest reading is that this design could not have
-resolved the question either way -- which is itself worth stating, and is
-consistent with the specialists having failed to separate from each other.
-
 Usage::
 
     uv run python scripts/mde.py
@@ -201,7 +173,7 @@ def main() -> None:
         hi = max(r["mde_t"] for r in rows)
         print(f"\nMDE range over the three intents: {lo:.3f} to {hi:.3f} QoE "
               f"at alpha={args.alpha}, power={args.power:.0%}")
-        print("Effects the chapter compares against (specialist margins in its "
+        print("Effects compared against (specialist margins in its "
               "own transfer matrix): 0.002 to 0.048 QoE.")
         biggest = max(abs(r.get("delta_a_vs_bar", 0.0)) for r in rows)
         print(f"Largest observed conditioned-vs-bar margin: {biggest:.3f} QoE.")
@@ -213,8 +185,7 @@ def main() -> None:
     report = {
         "meta": {"alpha": args.alpha, "power": args.power,
                  "unit_of_replication": "training seed",
-                 "note": "sigma is the pooled trainSD of the two arms, as in the "
-                         "thesis's sigma column"},
+                 "note": "sigma is the pooled trainSD of the two arms"},
         "rows": rows,
     }
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)

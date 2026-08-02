@@ -1,9 +1,7 @@
 """
 W2 — the softmax cancellation result, verified numerically.
 
-This is the empirical companion to the thesis's Proposition T1
-(``docs/THESIS_BRIEF.md`` §2/T1, §4.1). Chapter 4 proves the discrete form —
-conditioning that reaches only terms shared by every candidate cancels under the
+Conditioning that reaches only terms shared by every candidate cancels under the
 ``argmax`` and provably cannot change the choice. The transport agent here does
 not ``argmax``; it **softmaxes** per-path logits into a continuous split. The
 same result holds, and holds strictly more strongly:
@@ -13,18 +11,15 @@ same result holds, and holds strictly more strongly:
 
 * Discrete: "the ranking cannot change." Continuous: "**every component of the
   split is numerically identical**."
-* The discrete case has caveats (ties; Chapter 4's trust feature leaks the intent
-  weights into the per-candidate terms, mildly violating the premise). Neither
+* The discrete case has caveats. Neither
   applies here: with ``intent_conditioning="global"`` nothing else routes the
   intent into the per-path rows, so the premise holds exactly.
 * It is verifiable to floating-point tolerance rather than behaviorally.
 
 These tests are a *property*, not an experiment — they cannot fail for a
 correctly wired model, at any weights, trained or not. That is precisely why they
-belong in the test suite: the thesis cites the measured tolerance, and this is
-what keeps that citation true as the code moves. The tolerances asserted here are
-the ones the thesis quotes; ``scripts/intent_probe.py`` reproduces the same
-measurement on trained checkpoints over on-distribution states.
+belong in the test suite: the study cites the measured tolerance, and this is
+what keeps that citation true as the code moves.
 """
 
 from __future__ import annotations
@@ -47,9 +42,9 @@ from src.ns3env.realtime_env import HierarchicalRealtimeEnv, PathState
 from src.rl.path_agent import PathAgent
 from src.train.config import load_config
 
-# The tolerance the thesis quotes for the exact-cancellation claim. Chapter 4's
-# analogous discrete check reports 1e-5; the continuous case is far tighter
-# because the quantity is an identity, not a preserved ordering.
+# The tolerance quoted for the exact-cancellation claim. The continuous
+# case is far tighter because the quantity is an identity,
+# not a preserved ordering.
 CANCELLATION_TOL = 1e-7
 
 # The three named profiles, spanning the intent space corners.
@@ -141,8 +136,7 @@ def _splits_over_intents(
     ``freeze_context=True`` builds the state **once** and then overwrites only
     the intent slots, so the non-intent features are bit-identical across the
     sweep. That isolates the *conditioning channel* and is the exact setting the
-    proposition is about (``docs/THESIS_BRIEF.md`` §4.1: "fix a PathState, sweep
-    the intent vector, injecting it only into ``glob``").
+    proposition is about.
 
     The agent acts deterministically (policy mean): the claim is about the
     policy, not about sampling noise.
@@ -214,7 +208,7 @@ class _SeparableScorer(nn.Module):
 
     ``z_i = f(path_i) + c(glob)`` — a per-path stream and a common stream, summed.
     **Both streams are nonlinear**: separability is a statement about the
-    *decomposition*, not about linearity, and this is precisely Chapter 4's
+    *decomposition*, not about linearity, and this is precisely
     ``Q_i(s, w) = f(s, f_i) + c(s, w)`` carried into the continuous case.
     """
 
@@ -256,17 +250,6 @@ def _sep_splits(scorer, agent, state, specs, *, where: str, squash: bool = False
 def test_separable_scorer_cancels_global_only_intent_exactly():
     """**The proposition.** For an additively separable scorer, global-only intent
     conditioning cannot change the split — every component, exactly.
-
-    This is the continuous strengthening of Chapter 4's result. In the discrete
-    case the conclusion is "the ranking cannot change"; here it is "the output is
-    numerically identical", verifiable to floating-point tolerance rather than
-    behaviourally. Measured deviation is at float32 noise (~4e-9), four orders
-    inside ``CANCELLATION_TOL``.
-
-    The premise is the **separability of the logits fed to the softmax** — not
-    linearity (both streams here are nonlinear MLPs). This test is what pins down
-    which architectures the claim is licensed for; parts 2-4 measure the three
-    independent ways the deployed policy fails to be one of them.
     """
     torch.manual_seed(0)
     _cfg, env = _env("perpath")
@@ -371,14 +354,7 @@ def test_intent_enters_the_shared_encoder_exactly_common_mode():
 
 
 def test_deep_encoder_cancels_only_approximately():
-    """**The correction the thesis needs.** The deployed policy is NOT exactly invariant.
-
-    ``docs/THESIS_BRIEF.md`` §3.2 asserts that "a policy conditioned only through
-    ``glob`` will consume the intent and produce a bit-identical split". That is
-    true of a separable scorer (part 1) and **false** of ``ScoringGaussianPolicy``:
-    the shared MLP mixes ``glob`` with each path's own features through its ReLUs,
-    so the logit perturbation is only *approximately* common-mode and the split
-    does move — by a small but firmly nonzero amount.
+    """**The correction needed.** The deployed policy is NOT exactly invariant.
 
     Measured here with the decision context frozen, so this is the nonlinearity
     alone (the Variant A normalizer leak is a second, independent channel; see
@@ -397,7 +373,7 @@ def test_deep_encoder_cancels_only_approximately():
     # Nonzero: the exact-cancellation claim does not survive the nonlinearity.
     assert div > CANCELLATION_TOL, (
         "the deep encoder cancelled exactly — if the architecture became "
-        "separable, promote this to an exact claim and update the thesis"
+        "separable, promote this to an exact claim and update the study"
     )
     # ... but small: well under 1% of an even split over six paths (0.167).
     assert dev < 1e-2, f"global-only deviation unexpectedly large ({dev:.3e})"
@@ -407,7 +383,7 @@ def test_deep_encoder_logit_shift_is_mostly_common_mode():
     """Quantifies 'degenerate': most of the global-only logit perturbation is the
     common-mode component the softmax discards.
 
-    Reported as a ratio so the thesis can state how much of the channel survives
+    Reported as a ratio so the study can state how much of the channel survives
     the softmax rather than just asserting "a bit".
     """
     torch.manual_seed(0)
@@ -439,18 +415,7 @@ def test_deep_encoder_logit_shift_is_mostly_common_mode():
 
 
 def test_variant_a_normalizer_leaks_intent_into_the_path_rows():
-    """A channel the brief does not account for at all.
-
-    ``docs/THESIS_BRIEF.md`` §2/T1 says Chapter 4's feature-leak caveat "does not
-    apply here, because nothing else routes [the intent] into the per-path rows."
-    Under Variant A it does: ``build_path_state`` divides each path's sRTT by
-    ``weights.latency_norm_ms``, which is itself part of the intent
-    (200 / 400 / 800 ms across the profiles). Switching ``interactive -> passive``
-    rescales that column by 4x with ``intent_conditioning="global"``.
-
-    So the same feature leak Chapter 4 carries reappears here, through the
-    observation normalizer rather than through a trust feature.
-    """
+    """A channel the brief does not account for at all."""
     splits, _globs, rows, _env_ = _splits_over_intents(
         "global", _sweep_specs(), freeze_context=False
     )
@@ -531,7 +496,7 @@ def test_perpath_intent_reaches_the_rows_and_moves_the_split():
     the ordering is seed noise — the architectural difference is a difference in
     *representable* functions, which only shows up once the policy is trained.
     The trained magnitudes are the measured quantity, produced by
-    ``scripts/intent_probe.py`` over on-distribution states (W2 §4.2).
+    ``scripts/intent_probe.py`` over on-distribution states.
     """
     splits, _globs, rows, _env_ = _splits_over_intents(
         "perpath", _sweep_specs(), freeze_context=True
@@ -542,7 +507,7 @@ def test_perpath_intent_reaches_the_rows_and_moves_the_split():
 
 
 def test_named_profiles_alone_already_separate_under_perpath():
-    """The exact ``K = 3`` setting of the §4.2 divergence metric, on the separable
+    """The exact ``K = 3`` setting of the divergence metric, on the separable
     scorer where the contrast is exact rather than seed-dependent."""
     torch.manual_seed(0)
     anchors = _anchors()
@@ -618,7 +583,7 @@ def test_conditioning_widths(mode, expect_glob, expect_row):
 
 
 def test_intent_is_broadcast_identically_to_every_path_row():
-    """Broadcast, never learned per path — the scalability property the thesis
+    """Broadcast, never learned per path — the scalability property the study
     leans on (parameter count independent of the path count)."""
     _cfg, env = _env("perpath")
     env.set_intent(_anchors()[1])
@@ -674,7 +639,7 @@ def test_anchors_inherit_scenario_keys_no_profile_sets():
 
 
 # --------------------------------------------------------------------------- #
-# Intent sampling (W1 §3.4)
+# Intent sampling
 # --------------------------------------------------------------------------- #
 
 

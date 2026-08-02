@@ -1,55 +1,5 @@
 #!/usr/bin/env python3
-"""D7 -- why do only half the training seeds transfer to NS-3?
-
-`docs/RESULTS.md` §7.2 measured a 3-3 split over six training seeds of
-`configs/dynamic.yaml`: `dyn-s{3,4,6}` keep their first-place ranking on the NS-3
-body, `dyn-s{1,2,5}` fall behind the `path_only_gcc` heuristic. The two clusters
-are clean (0.402-0.434 vs 0.262-0.289, nothing between) and **mock QoE does not
-predict which cluster a seed lands in** (Spearman rho = -0.086, n = 6).
-
-The cheap aggregate explanation is already ruled out there: mean split entropy
-(1.357-1.460) and mean active-path count (4.87 for all six) do not separate the
-clusters on either backend. So the difference is not *how concentrated* the split
-is; it has to be *where and when* the bytes go, which is a per-frame question.
-
-This script answers it from `traces.learned` in the cells that already exist --
-`runs/ab-ns3-6seed/` and `runs/ab-mock-6seed/`. **No simulation is run.** It is
-pure JSON reading, safe to run alongside an NS-3 job.
-
-Five per-frame statistics, each a candidate mechanism:
-
-* **loss_alloc**  = mean_t sum_i split[t,i] * path_loss[t,i]
-  The fraction of the frame's bytes aimed at paths that are currently losing
-  them. This is the most direct form of "putting traffic where it does not
-  belong" and the one the §7.2 hypothesis predicts should separate the clusters.
-* **srtt_alloc**  = mean_t sum_i split[t,i] * path_srtt[t,i]
-  Delay-weighted allocation (ms). Low = bytes go to short-RTT paths.
-* **align**       = mean_t spearman(split[t,:], -path_srtt[t,:])
-  Rank alignment between where bytes go and which paths are fast, computed
-  per frame so it is insensitive to the absolute RTT scale. +1 = perfectly
-  ordered, 0 = indifferent.
-* **volatility**  = mean_t |split[t] - split[t-1]|_1
-  How much the split moves frame to frame. Separates "reacts to churn" from
-  "thrashes"; on its own it is signed neither way, which is why it is read
-  against `align` rather than alone.
-* **shift**       = 0.5 * |mean_split[ns3] - mean_split[mock]|_1
-  Total-variation distance between the same policy's mean allocation on the two
-  backends. This is the direct test of the §7.2 hypothesis: if the
-  non-transferring seeds are the ones whose behaviour is thrown off by real
-  transport, their `shift` should be the larger.
-
-**On endogeneity, which limits what any of these can claim.** `path_loss`,
-`path_srtt` and `path_throughput` are all partly *consequences* of the split --
-send more on a path and you queue it up yourself. `srtt_alloc` and `align` are
-the least affected (per-path SRTT is dominated by the configured base delay:
-10/15/40/20/25/30 ms), `loss_alloc` the most. None of these is a controlled
-experiment; they describe behaviour, they do not establish causation. Read a
-separation here as "the clusters differ in this respect", never as "this is why".
-
-**And the honest n is 3 per group, not 9.** Each seed contributes three eval
-cells, but cells from one checkpoint are the same policy and are not independent
-draws of the learner. Per-seed means are what the group comparison uses; the
-per-cell spread is reported only to show the eval-seed noise floor.
+"""Why do only half the training seeds transfer to NS-3?
 
 Usage:
     uv run python scripts/split_forensics.py
@@ -66,7 +16,6 @@ from typing import Dict, List, Sequence, Tuple
 
 import numpy as np
 
-# The §7.2 clusters, by checkpoint index in the six-seed A/B grids (t0 == dyn-s1).
 TRANSFER = (2, 3, 5)        # dyn-s3, dyn-s4, dyn-s6 -- keep first place on NS-3
 NO_TRANSFER = (0, 1, 4)     # dyn-s1, dyn-s2, dyn-s5 -- fall behind path_only_gcc
 
@@ -165,7 +114,7 @@ def main() -> None:
     ns3 = _collect(args.ns3_glob)
     mock = _collect(args.mock_glob)
     if not ns3:
-        p.error(f"no cells matched {args.ns3_glob} -- run D4b first (RESULTS.md §7.2)")
+        p.error(f"no cells matched {args.ns3_glob}")
 
     names = {t: f"dyn-s{t + 1}" for t in sorted(set(ns3) | set(mock))}
     out: Dict[str, Dict] = {"per_seed": {}, "groups": {}}
@@ -196,7 +145,7 @@ def main() -> None:
             }
         print()
 
-    # --- cross-backend behavioural shift: the direct test of the §7.2 hypothesis ---
+    # --- cross-backend behavioural shift: the direct test of the hypothesis ---
     if mock and ns3:
         print("=" * 78)
         print("MOCK -> NS-3 BEHAVIOURAL SHIFT  (TV distance between mean split vectors)")
@@ -212,7 +161,7 @@ def main() -> None:
         verdict = "SEPARATES" if abs(sep) >= 1.5 else ("weak" if abs(sep) >= 1.0 else "no")
         print(f"\n  group: transfers={ma:.4f}  no-transfer={mb:.4f}  "
               f"sep={sep:+.2f} SD  -> {verdict}")
-        print("\n  The §7.2 hypothesis predicts the NON-transferring seeds shift MORE")
+        print("\n  The hypothesis predicts the NON-transferring seeds shift MORE")
         print("  (their mock-tuned split does not survive real transport). A negative")
         print("  separation here supports it; near zero refutes it.")
         out["shift"] = {names[t]: v for t, v in shifts.items()}

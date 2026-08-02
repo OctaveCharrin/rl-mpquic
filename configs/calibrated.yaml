@@ -1,8 +1,8 @@
 # Calibrated variant of configs/default.yaml.
 #
 # Identical to default.yaml EXCEPT the `reward:` weights, which are calibrated
-# against the ITU-T G.1070 opinion model (docs/T-REC-G.1070-201806.pdf) via
-# `scripts/calibrate_reward.py` (see docs/REWARD_TUNING.md §5B). This file is
+# against the ITU-T G.1070 opinion model via
+# `scripts/calibrate_reward.py`. This file is
 # additive: default.yaml keeps the provisional b=c=0.5, d=1.0 so the old reward
 # stays runnable for A/B comparison.
 #
@@ -30,8 +30,8 @@ episode:
 
 # ---------------------------------------------------------------------------
 # QoE reward weights — CALIBRATED vs ITU-T G.1070 (h264_bp_vga_6in oracle).
-# Standards anchors held (a=1, norms per G.114/Y.1541, §5A); c pinned = b (1:1
-# ratio, §3) since G.1070 has no jitter axis. Relative to the provisional
+# Standards anchors held (a=1, norms per G.114/Y.1541); c pinned = b (1:1
+# ratio) since G.1070 has no jitter axis. Relative to the provisional
 # b=c=0.5, d=1.0, the fit says loss should dominate more (steep G.1070 loss
 # robustness) and delay weigh less (G.1070's delay term is weak).
 # ---------------------------------------------------------------------------

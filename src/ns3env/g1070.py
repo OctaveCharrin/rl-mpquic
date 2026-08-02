@@ -4,35 +4,9 @@ ITU-T G.1070 opinion model as a QoE **oracle** for reward calibration.
 G.1070 ("Opinion model for video-telephony applications") estimates a Mean
 Opinion Score (MOS, 1-5) for interactive videophone from network/application
 parameters. We use it as the *ground-truth* oracle to calibrate the provisional
-reward weights in :mod:`src.ns3env.qoe` (see ``scripts/calibrate_reward.py`` and
-``docs/REWARD_TUNING.md`` §5B): the same regression-to-subjective-MOS procedure
+reward weights in :mod:`src.ns3env.qoe` (see ``scripts/calibrate_reward.py``):
+the same regression-to-subjective-MOS procedure
 that produced G.1070's own coefficients.
-
-Scope actually used here (YAGNI):
-
-* **Video quality ``Vq``** (Rec. clause 11.3, Eqs 11-16…11-21) — a MOS component
-  driven by video bit rate, frame rate and packet loss. This is the scientifically
-  strong part (cross-correlation ~0.95 vs. subjective MOS in the standard) and it
-  carries the **bitrate/quality shape** and the **loss** sensitivity.
-* **Multimedia integration ``MMq``** (clause 11.4, Eqs 11-22…11-27, Annex C
-  coefficients) — folds in the **one-way delay** impairment, giving the oracle a
-  latency sensitivity. G.1070 prices delay *only* here (clause 7), so it is needed
-  to calibrate the latency weight. Audio is not modelled by this pipeline, so the
-  speech quality ``Sq`` is held at a clean-audio constant (default 4.5, the max of
-  Eq 11-6) and ``TS = TV = latency`` (media-sync term ``MS → 0`` when synchronized).
-
-**Jitter is not an input anywhere in G.1070.** The oracle therefore accepts a
-``jitter_ms`` argument but ignores it unless a non-degenerate jitter donor is
-supplied (see :func:`build_composite_oracle`); the calibration pins ``c`` at the
-standards ratio instead. The shipped learned surrogate ``reward_model.npz`` is
-degenerate on its jitter axis, so the composite stays dormant until it is refit.
-
-Since ``video_source`` fixes fps=30, ``Vq`` reduces to ``Vq(bitrate, loss)`` in
-practice; frame rate is kept as a parameter for completeness.
-
-Reference: Recommendation ITU-T G.1070 (06/2018),
-``docs/T-REC-G.1070-201806.pdf``. Delay companion: ITU-T G.107 (referenced by
-G.1070 clause 7 for pure-delay degradation).
 """
 
 from __future__ import annotations

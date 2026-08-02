@@ -1,16 +1,6 @@
 #!/usr/bin/env python3
 """Calibrate the QoE reward weights (b, c, d) against the ITU-T G.1070 oracle.
 
-Implements the protocol in ``docs/REWARD_TUNING.md`` §5B: over a corpus of
-``(bitrate, latency, jitter, loss)`` conditions, correlate the linear reward
-``R = a·VMAF/100 - b·lat - c·jit - d·loss`` (as computed by
-:func:`src.ns3env.qoe.compute_qoe_reward`) against the G.1070 MOS oracle
-(:mod:`src.ns3env.g1070`), and pick the ``(b, d)`` maximizing rank/linear
-correlation. Following the standards anchors (§5A), the quality weight ``a`` and
-the normalizers are fixed; and — since neither G.1070 nor the shipped learned
-surrogate resolves jitter — ``c`` is **pinned equal to ``b``** (the 1:1
-post-normalization ratio argued in §3), not fit independently.
-
 The script is **non-destructive**: it writes a ``calibration_report.json`` and
 prints a ready-to-paste ``reward:`` YAML block. It never edits a config.
 

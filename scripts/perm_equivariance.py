@@ -1,13 +1,6 @@
 #!/usr/bin/env python3
 """Permutation equivariance of the traffic split, measured on trained policies.
 
-`sec:p2design:scoring` asserts that the scoring transport agent is
-permutation-equivariant: relabelling the paths permutes the split and changes
-nothing else. Chapter 4 backs the discrete counterpart with a 32256-trial
-invariance test; this chapter has only `tests/test_scoring_agent.py`, which
-checks the *critic* on **one** randomly initialised network with **one**
-permutation. That is a unit test, not a measurement.
-
 This script produces the measurement, and on the two objects the design claims
 it for:
 
@@ -20,13 +13,6 @@ it for:
   action)`. Reported as max absolute deviation in Q, and also relative to the
   spread of Q over the contexts, since an absolute tolerance on a value function
   means nothing without its scale.
-
-Contexts are sampled **on-distribution**, by rolling the policy itself out, for
-the same reason `intent_probe.py` does: a property verified at states the policy
-never visits says nothing about deployed behaviour. Permutations are drawn over
-the full path set, so live and dead paths move together and the mask is carried
-with them -- which is the case that actually matters under churn, and the one a
-fixed-slot architecture cannot satisfy.
 
 **No training and no simulation beyond the rollouts needed to collect contexts.**
 

@@ -1,18 +1,11 @@
 #!/usr/bin/env python3
-"""Transport-agent decision-time micro-benchmark vs. path count (thesis item A.3).
+"""Transport-agent decision-time micro-benchmark vs. path count.
 
 The permutation-equivariant path head has a parameter count independent of the
 path count N and an inference cost that should be *linear* in N (a shared
-per-path encoder + one masked softmax). The thesis extrapolates from a single
+per-path encoder + one masked softmax). The study extrapolates from a single
 measured point -- 0.507 ms at N=6 -- to "roughly 200 paths before the 33 ms
 frame budget binds". This script turns that arithmetic into a measurement.
-
-What is timed is exactly what ``src/train/evaluate.py``'s ``_rollout`` times for
-the ``learned`` policy: the whole ``split_fn`` -- observation build
-(``build_path_state``) *plus* the torch forward pass *plus* the masked softmax
--- since that is the real per-frame cost the frame budget has to absorb. The
-same warm-up-then-measure protocol is used (evaluate.py warms each policy 10
-times before rolling out; here the warm-up is larger and explicitly discarded).
 
 Full episodes are not needed and not run: the observation is taken from a real
 env reset at that N and then re-timed, so the cost measured is the decision, not

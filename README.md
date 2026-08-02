@@ -15,11 +15,6 @@ The reward is a real-time video **QoE**: `a·VMAF(bitrate) − b·latency − c�
 with weights grounded in ITU-T G.1070 / G.114 / Y.1541 and role profiles keyed on
 G.1010 use-cases (`interactive` / `presenter` / `passive`).
 
-**Headline result:** the learned pair ranks first against seven heuristics and both
-single-agent ablations, in all three roles, and a mock-trained policy transfers to the
-NS-3 body zero-shot and still ranks first. Details, caveats and the negative results
-are in [`docs/RESULTS.md`](docs/RESULTS.md).
-
 ## Architecture
 
 ```
@@ -81,17 +76,3 @@ For the NS-3 backend, build the C++ scenario into your NS-3 tree (`$NS3_DIR`, de
 scripts/install_ns3_example.sh
 cd ~/ns-3-dev && ./ns3 run "ns3ai_realtime_mpquic --selftest"   # C++ alone; must exit 0
 ```
-
-## Where to look
-
-| | |
-|---|---|
-| **What the system is and how it works** | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — rationale *and* implementation spec |
-| **What it was measured to do** | [`docs/RESULTS.md`](docs/RESULTS.md) — every number with its source artifact; §8 says what is and is not supported |
-| **What to run next, in order** | [`docs/RUNBOOK.md`](docs/RUNBOOK.md) — ordered commands, measured wall-clock, concurrency rules |
-| **Everything else** | [`docs/OVERVIEW.md`](docs/OVERVIEW.md) — the repository index |
-
-Configuration lives in `configs/*.yaml`: topology (per-path rate / delay /
-cross-traffic), video source, episode timing, network dynamics, QoE reward weights and
-SAC hyperparameters. The same `topology.paths` become NS-3 link attributes *and* the
-mock's per-path capacity baselines, so the two backends are directly comparable.

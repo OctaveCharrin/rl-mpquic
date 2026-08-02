@@ -121,7 +121,7 @@ class HierarchicalRealtimeEnv:
         self.intent_conditioning = resolve_conditioning(intent_conditioning)
         self.deadline_ms = float(deadline_ms)
         # Width added to the *global* slots (app obs + path `glob`), and to each
-        # per-path row. Per §3.2 of docs/THESIS_BRIEF.md, injecting only into the
+        # per-path row. Injecting only into the
         # global slot leaves the path agent's softmax split provably unchanged.
         self._intent_dim = INTENT_DIM if self.intent_conditioning != "none" else 0
         self._path_intent_dim = INTENT_DIM if self.intent_conditioning == "perpath" else 0
@@ -132,15 +132,6 @@ class HierarchicalRealtimeEnv:
         # per-profile normalizers. That is Variant A, and it keeps every existing
         # feature's training distribution identical — which is what keeps the
         # matched-budget specialists a valid baseline.
-        #
-        # It also means the intent LEAKS into the per-path rows: `paths[:, 1]` is
-        # sRTT / latency_norm_ms, so switching interactive -> passive rescales that
-        # column by 4x even under `intent_conditioning="global"`. The T1 premise
-        # ("nothing else routes the intent into the per-path rows") is therefore
-        # *violated* under Variant A — the same feature-leak caveat Chapter 4
-        # carries, reappearing here. `fixed` splits the two concerns: the reward
-        # keeps its per-intent normalizers, the observation scale becomes global,
-        # and global-only conditioning then cancels exactly, end to end.
         if obs_norm not in ("profile", "fixed"):
             raise ValueError(f"unknown obs_norm {obs_norm!r} (use 'profile' or 'fixed')")
         self.obs_norm = obs_norm

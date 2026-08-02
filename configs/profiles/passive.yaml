@@ -4,7 +4,7 @@
 # is relaxed to yield path/rate budget to higher-value flows.
 # Fragment: `profile: passive` or `--profile passive`.
 #
-# Provisional values from docs/REWARD_TUNING.md §7. Recalibrate at:
+# Provisional values. Recalibrate at:
 #   --latency-norm 800 --jitter-norm 150
 
 deadline_ms: 800        # delay nearly irrelevant

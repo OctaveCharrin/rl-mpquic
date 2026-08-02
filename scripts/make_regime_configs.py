@@ -1,24 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the regime-map row configs (W4, THESIS_BRIEF §6).
-
-The map's rows are a **headroom-heterogeneity** axis: how badly an even split
-overdrives the weakest live path. `configs/dynamic_ood_{mild,harsh}.yaml` already
-sit at the two extremes -- they change *only* the `dynamics:` block relative to
-`configs/dynamic.yaml`, holding the six-path topology fixed -- so the axis is
-built by interpolating the same six parameters between them, which keeps the
-sweep a single-variable one:
-
-    mild  <-- t=0 ... t=0.5 (nominal) ... t=1 --> harsh
-
-`dynamic.yaml` is not the exact midpoint of the two ood files, so it is inserted
-as its own row rather than synthesised, and the two synthesised rows are the
-mild/nominal and nominal/harsh midpoints. Five rows in all.
-
-The row *coordinate* is deliberately **not** computed from these parameters. A
-modelled coordinate would be an estimate, and this file does not report
-estimates; the map uses the `even` baseline's measured mean loss in each cell,
-which is the same quantity -- "does the even split overdrive the weakest path" --
-observed rather than predicted.
+"""Generate the regime-map row configs.
 
     uv run python scripts/make_regime_configs.py
 """

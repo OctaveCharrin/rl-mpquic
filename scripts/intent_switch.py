@@ -1,52 +1,6 @@
 #!/usr/bin/env python3
 """Changing the intent *while the call is up* -- the case conditioning is for.
 
-Every other intent result in this repo holds the intent fixed for a whole
-episode, and that is precisely the regime in which three specialists and one
-conditioned policy are interchangeable: a deployment can load the right
-specialist at call setup and pay nothing. The conditioned policy's operational
-advantage only exists when the intent moves mid-connection -- a call that starts
-as screen-share and becomes conversational, or an application that tightens its
-deadline under user interaction. Swapping model weights mid-call is a bad
-answer; taking the intent as an input is the good one.
-
-This script exercises it. Within a single episode it flips the intent at a fixed
-frame and records how the controllers respond, for two arms graded on identical
-environment draws:
-
-* **conditioned** -- one policy, `env.set_intent()` called at the switch frame,
-  so the intent change is an input flip and nothing else;
-* **specialist** -- the per-intent policy trained for the *pre-switch* intent,
-  which cannot see the change at all. It is the honest comparison point, because
-  it is what a deployment without conditioning would be running at that moment.
-
-Optionally a third arm (`--oracle`) loads the specialist trained for the
-*post-switch* intent, which is what a deployment that could swap weights
-instantaneously and for free would achieve. It bounds how much of the gap is
-recoverable at all.
-
-Run it once per direction. The two are not symmetric -- relaxing a deadline
-frees the controller, tightening one puts it immediately out of budget -- and
-the `specialist` and `oracle` arms exchange checkpoints when the direction
-reverses, so a single invocation covers one direction only.
-
-## What is reported
-
-Per arm and direction, over `--seeds` x `--episodes`:
-
-* the per-frame traces (target bitrate, delivered latency, split entropy),
-  aligned on the switch frame, for the figure;
-* `settling_frames` -- frames from the switch until the target bitrate first
-  enters a band of `--settle-tol` around its own post-switch steady state
-  (the last `--steady` frames of the episode);
-* `post_qoe` -- mean QoE over the post-switch segment scored under the
-  **post-switch** reward, which is the quantity a user experiences after the
-  change, and the only one on which the arms are comparable.
-
-Mock backend only: `set_intent` is mock-only by construction (the NS-3 body
-takes its deadline as a process-start argument), which `realtime_env.py`
-documents.
-
 Usage::
 
     uv run python scripts/intent_switch.py \\
@@ -305,7 +259,7 @@ def main() -> None:
                 "settling_s": statistics.fmean(settles) / fps if settles else float("nan"),
                 "post_qoe": statistics.fmean(post_qoes),
                 "post_qoe_sd": statistics.pstdev(post_qoes) if len(post_qoes) > 1 else 0.0,
-                # trainSD, the spread the chapter's decision rule is stated
+                # trainSD, the spread the decision rule is stated
                 # against: the SD of per-checkpoint means, not of all cells.
                 "post_qoe_train_sd": statistics.pstdev(
                     [statistics.fmean(v) for v in per_train if v]

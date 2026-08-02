@@ -2,9 +2,7 @@
 """Multi-seed A/B evaluation harness -- the "ruler" for reward/algorithm changes.
 
 Wraps ``run_evaluation(..., ablation=True)`` over a *grid* of runs and aggregates
-them, so no reward or algorithm change is judged on a single lucky seed. This is
-the measurement foundation the roadmap's Phase 1-3 experiments are graded against
-(ROADMAP tasks 0.2 / 0.3).
+them, so no reward or algorithm change is judged on a single lucky seed.
 
 **Two seed axes, and the difference matters.** An arm is a set of *training*
 checkpoints evaluated over a set of *evaluation* seeds; each (checkpoint, eval
@@ -425,7 +423,7 @@ _ENV_FIELDS = (
 # *observation* divides sRTT by (`realtime_env._refresh_obs_norms`); it never
 # touches the reward, the deadline or the dynamics, so like `path_arch` it is a
 # learner-side choice and two arms may differ in it. The `obs_norm: fixed` arm
-# (RESULTS.md §10.3) exists precisely to be A/B'd against the `profile` one, and
+# exists precisely to be A/B'd against the `profile` one, and
 # each side must be evaluated under the normalizer it was trained with.
 _ENV_FIELD_EXEMPT = {"intent": ("obs_norm",)}
 

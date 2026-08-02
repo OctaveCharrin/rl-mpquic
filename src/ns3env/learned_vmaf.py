@@ -16,13 +16,6 @@ internal conventions and the model's grid axes:
   * ``latency_ms`` is rl-mpquic's per-frame **one-way** completion latency, which
     maps directly onto the model's one-way ``delay_ms`` netem axis (no /2).
   * ``jitter_ms`` passes through unchanged.
-
-Inputs outside the fitted grid box are clamped by the model (it saturates at the
-nearest measured boundary rather than extrapolating). Note the shipped model's
-bitrate axis tops out around 2500 kbps and its delay/jitter axes may be
-degenerate (single measured point), so with the current ``reward_model.npz`` the
-score effectively varies over bitrate and loss; a richer refit activates the
-delay/jitter axes without any change here.
 """
 
 from __future__ import annotations

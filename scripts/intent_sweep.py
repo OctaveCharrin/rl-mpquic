@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-W3 — zero-shot intent interpolation (``docs/THESIS_BRIEF.md`` §5).
+Zero-shot intent interpolation.
 
 Takes an intent-conditioned policy and sweeps the intent along a continuous
 segment between two trained anchors,
@@ -8,49 +8,7 @@ segment between two trained anchors,
 .. math::
     g(\\lambda) = (1-\\lambda)\\, g_{\\text{from}} + \\lambda\\, g_{\\text{to}}
 
-evaluating at each point. Evaluation-only; requires W1 checkpoints.
-
-**The confound this script exists to handle.** The intent carries ``deadline_ms``,
-and the deadline decides which frames count as delivered. So "delivered latency
-rises with lambda" is *partly mechanical*: a looser deadline admits later frames
-into the average no matter what the policy does. A Spearman rho of 1.000 on raw
-latency would be close to unfalsifiable. Chapter 4's zero-shot section has no such
-problem because its intent does not reconfigure the environment. Two corrections,
-both reported:
-
-1. **Deadline-normalized latency** (``latency_ms / deadline_ms``) alongside the raw
-   figure. Note that *neither* is confound-free on its own, and they fail in
-   opposite directions: a policy that does nothing shows rising raw latency (a
-   looser deadline admits later frames) **and** falling normalized latency (a
-   fixed latency over a growing divisor). Reporting both makes the mechanical
-   component visible instead of hiding it in whichever direction flatters the
-   result. The raw figure is also what a user actually experiences.
-2. **A mechanical control** — and *this* is the de-confounded statistic. The same
-   lambda sweep runs a non-learning baseline (``webrtc``: GCC bitrate +
-   proportional split) through the *same* rollouts. It cannot see the intent, so
-   every trend it shows is pure deadline mechanics. The learned arm's trend counts
-   as adaptation only to the extent it exceeds the control's, reported per metric
-   as ``adaptation_margin`` = learned span / control span. A margin near 1 means
-   the trend is the deadline, not the agent; that is the number to quote, not the
-   Spearman rho, which both arms can score 1.000 on for mechanical reasons.
-
-**What counts as "unseen"** depends on how W1 was trained, and this script reads it
-off the config rather than assuming:
-
-* ``anchor_frac: 1.0`` (anchors only) -> every interior lambda is genuinely unseen;
-  the zero-shot claim is the strong one.
-* ``continuous: true`` with ``anchor_frac < 1.0`` (what ``dynamic_intent.yaml``
-  ships) -> the interior *region* was sampled during training, so no specific
-  interior point was trained on but the region is **in-distribution**. That is
-  interpolation-within-distribution, a real but weaker claim. Say which one you are
-  making; the meta block records it as ``interior_regime``.
-* ``lambda < 0`` or ``> 1`` is **extrapolation and unseen under either schedule** —
-  the genuinely zero-shot part of the sweep in all cases.
-
-Note the segment ``interactive -> passive`` passes *near* but not *through*
-``presenter`` (matching deadline 400 ms at lambda ~ 0.355, but c_jitter 0.268 vs
-0.2 and d_loss 1.54 vs 2.0), so interior points are not the third anchor in
-disguise.
+evaluating at each point. Evaluation-only.
 
 Usage::
 
@@ -102,7 +60,7 @@ def _rank(a: np.ndarray) -> np.ndarray:
 
 
 def _spearman(x: Sequence[float], y: Sequence[float]) -> float:
-    """Spearman rank correlation. Chapter 4 reports rho = -1.000 for its sweep."""
+    """Spearman rank correlation."""
     a, b = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
     if len(a) < 3 or np.all(a == a[0]) or np.all(b == b[0]):
         return float("nan")
@@ -115,9 +73,8 @@ def _spearman(x: Sequence[float], y: Sequence[float]) -> float:
 def _curve_stats(lams: Sequence[float], vals: Sequence[float]) -> Dict[str, float]:
     """Monotonicity diagnostics for one metric against lambda.
 
-    ``max_step_fraction`` is Chapter 4's shape check: no single step should carry a
-    disproportionate share of the total span (Chapter 4 reports "no step more than
-    a quarter"). A step function means the policy memorized the anchors rather than
+    ``max_step_fraction`` is a shape check: no single step should carry a
+    disproportionate share of the total span. A step function means the policy memorized the anchors rather than
     learning the space, and it is exactly what a large value here detects.
     """
     v = np.asarray(vals, dtype=np.float64)
@@ -366,7 +323,7 @@ def main() -> None:
         "           ~1 means the trend is deadline mechanics, not policy adaptation;\n"
         "           rho alone proves nothing here, since the control scores it too.\n"
         "           maxstep > 0.25 suggests the policy memorized the anchors rather\n"
-        "           than learning the space (Chapter 4's shape check)."
+        "           than learning the space."
     )
     extra = [r for r in points if r["extrapolation"]]
     if extra:

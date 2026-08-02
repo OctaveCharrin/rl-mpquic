@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Chapter-5 thesis figures that no single ``evaluation_results.json`` can render.
+"""Figures that no single ``evaluation_results.json`` can render.
 
 ``evaluation/generate_figures.py`` renders one evaluation directory. The figures
 here aggregate *across* runs -- across training seeds, across intents, across
-path counts -- which is what the reporting contract (``docs/RESULTS.md`` §10)
-asks for: a margin without its `trainSD` is not a result.
+path counts.
 
 Subcommands (each writes a print-resolution PNG to ``--out``):
 
 * ``qoe-bars``       -- mean QoE by policy x intent, error bars = trainSD, from the
                         three diagonal ``runs/ab-prof2-ev*-tr*/ab_summary.json``
-                        three-seed aggregates. Replaces the 8-row table of §3.2.
+                        three-seed aggregates.
 * ``training-curves`` -- per-episode QoE / loss / VMAF per intent from every
                         ``runs/*/stats.json`` history, one line per training seed,
                         plus the attention-pool arm whose third seed collapsed.
@@ -18,11 +17,8 @@ Subcommands (each writes a print-resolution PNG to ``--out``):
                         arms, from ``runs/sweep-*/intent_sweep.json``.
 * ``pathcount``      -- QoE and decision time vs live path count, from the
                         ``runs/pc-*`` sweep + ``runs/pc-decision-bench.json``.
-* ``regime-map``     -- the W4 2-D map: network regime x intent, cell value = the
+* ``regime-map``     -- the 2-D map: network regime x intent, cell value = the
                         app-only/learned recovery ratio, from ``runs/w4-*``.
-
-    uv run --extra viz python scripts/thesis_figures.py qoe-bars \
-        --out ~/thesis-report/figures/p2eval_qoe_bars.png
 """
 
 from __future__ import annotations
@@ -50,7 +46,7 @@ except ImportError:  # pragma: no cover
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Match evaluation/generate_figures.py's LNCS-ish serif styling so the p2eval_*
-# figures are visually one family in the thesis.
+# figures are visually one family in the study.
 rcParams["font.family"] = "serif"
 rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif", "serif"]
 rcParams["font.size"] = 9
@@ -107,7 +103,7 @@ def cmd_qoe_bars(args) -> None:
     """Grouped bars: mean QoE per policy, one bar per intent, yerr = trainSD.
 
     Source is the *diagonal* of D2b -- each role's own specialists graded under
-    that role -- i.e. the three-seed aggregate behind §3.2's table, not the
+    that role -- i.e. the three-seed aggregate, not the
     single evaluation cell ``figure1_qoe`` would draw.
     """
     data: Dict[str, Dict[str, Dict[str, float]]] = {}
@@ -184,9 +180,7 @@ def cmd_training_curves(args) -> None:
     """3 metrics x 4 arms; one line per training seed, collapsed seeds flagged.
 
     The fourth column is the attention-pool arm, whose third seed collapsed --
-    that is the point of the figure. §5 reports the arm as "not significant with
-    trainSD 0.151"; a training curve is the only artifact that shows the 0.151 is
-    one run failing rather than three runs disagreeing mildly.
+    that is the point of the figure.
     """
     columns = [(f"{i}", f"{args.runs}/prof2-{i}-s{{s}}", (1, 2, 3), i) for i in INTENTS]
     columns.append(("attention pool", f"{args.runs}/dyn-attn-s{{s}}", (1, 2, 3),
@@ -278,7 +272,7 @@ def cmd_intent_sweep(args) -> None:
 
     The shaded flanks are lambda < 0 and lambda > 1: the only genuinely unseen
     points under ``anchor_frac: 0.5`` (the interior region *was* sampled during
-    training, so it is in-distribution -- see ``docs/RESULTS.md`` §10.4.5).
+    training, so it is in-distribution).
     """
     arms = {}
     for tag, path in (("pp", args.pp), ("gl", args.gl)):
@@ -492,8 +486,7 @@ def _regime_cells(runs: str):
                 continue
             arm = _load(summ)["sets"][intent]
             # Per-cell ranking, recounted from the cell JSONs: ab_summary carries a
-            # stable/unstable verdict but not the count, and §10's contract asks for
-            # the count.
+            # stable/unstable verdict but not the count.
             first = total = 0
             for cell in sorted(glob.glob(os.path.expanduser(f"{d_path}/{intent}/seed-*"))):
                 rp = os.path.join(cell, "evaluation_results.json")
@@ -509,7 +502,7 @@ def _regime_cells(runs: str):
                 # The scheduler's absolute contribution. A *ratio* (app_only/learned)
                 # is the natural cell value only while both QoE means are positive;
                 # in the harsh rows `learned` itself drops below the even-split floor
-                # and every ratio form blows up (see docs/RESULTS.md §16.1). The gap
+                # and every ratio form blows up. The gap
                 # is defined everywhere and is the quantity the map is about.
                 "contribution": learned - app,
                 "ratio": app / learned if learned > 0 else float("nan"),
@@ -532,9 +525,7 @@ def cmd_regime_map(args) -> None:
 
     The row coordinate is **measured, not modelled**: the `even` baseline's mean
     loss in that cell, i.e. the direct observation of "does an even split
-    overdrive the weakest live path". THESIS_BRIEF §6 suggests a
-    residual-capacity formula; that would be an estimate, and this file does not
-    report estimates.
+    overdrive the weakest live path".
     """
     cells = _regime_cells(args.runs)
     rows = [r for r in REGIME_ROWS if r in cells and len(cells[r]) == len(INTENTS)]

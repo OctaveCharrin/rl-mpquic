@@ -1,18 +1,9 @@
 #!/usr/bin/env python3
-"""Aggregate the path-count sweep into the numbers the thesis quotes (item A).
+"""Aggregate the path-count sweep into the numbers quoted in the study.
 
 ``scripts/ab_eval.py`` already writes ``ab_summary.json`` per path count. This
 script joins the sweep back together and adds the two things the summary does
 not carry:
-
-* **Per-cell ranking** -- whether ``learned`` is top of its cell, counted over
-  the (training checkpoint x evaluation seed) grid. ``ab_summary.json`` records
-  a stability verdict but not the count, and the reporting contract
-  (``docs/RESULTS.md`` §10) asks for ranking per cell, not only on the mean.
-* **Decision-time percentiles** -- ``evaluate.py``'s ``_stats`` stops at p95.
-  The per-call ``path_decision_ms`` array is in every cell's
-  ``evaluation_results.json`` (warm-up already discarded by ``run_evaluation``),
-  so p99 is recovered by pooling those arrays across the nine cells.
 
     uv run python scripts/pathcount_report.py --out runs/pc-report.json
 """

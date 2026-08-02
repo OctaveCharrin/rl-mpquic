@@ -1,49 +1,6 @@
 #!/usr/bin/env python3
 """Is the churn-reallocation claim a measurement or an illustration?
 
-The thesis's `p2eval_path_mechanism.png` shows, for one episode of one cell,
-that each interval in which a path's loss saturates at 1.0 -- the signature of
-churn taking it down -- is an interval in which that path's allocated share
-falls to zero, and that the share returns when the path does. That is
-qualitative co-occurrence read off a plot, where every other number in
-Chapter 5 is graded over a 3x3 grid.
-
-This script makes it quantitative over the whole grid. **No simulation is run**;
-it reads `traces.learned` from `evaluation_results.json` files that already
-exist, as `split_forensics.py` does, so it is safe to run alongside an NS-3 job.
-
-## The obvious statistic is vacuous, and that is worth knowing
-
-"Mean share allocated to a down path" is exactly 0.000 in every frame of every
-cell -- but that measures `PathAgent.to_split`, not the policy. The masked
-softmax zeroes inactive paths *by construction* (`src/rl/path_agent.py`), so the
-number cannot come out any other way and confirms only that the mask is wired
-through end to end. It is reported (`invariant` below) as the implementation
-check it is, and not as behavioural evidence.
-
-## The two statistics that are not forced
-
-Once a path is masked out, what the policy actually decides is (a) where the
-displaced bytes go while it is gone and (b) whether it takes the path back when
-it returns. Nothing in the architecture forces either.
-
-* **Recovery.** For each churn event, a path's share in the `k` frames after it
-  comes back, as a fraction of its own share in the `--baseline` frames before
-  it went down. Shares are measured *relative to an even split over the live
-  set* (`share * n_live`), because with fewer paths live every share inflates
-  mechanically and a raw comparison would credit the policy for arithmetic.
-  A policy that abandons recovered paths reads ~0 here forever; one that
-  restores them reads ~1 after some settling time. `recovery_frames` is the
-  first `k` at which the relative share reaches `--recover-frac` of baseline.
-
-* **Displacement tilt.** During an outage, Spearman correlation between each
-  still-live path's *gain* in relative share and its negated sRTT. Positive =
-  the freed bytes go preferentially to the faster paths; 0 = they are spread
-  in proportion to what was already there, which is what a mask alone would do.
-
-Both are reported per intent with a trainSD across training seeds, per the
-reporting contract in `docs/RESULTS.md` §10.
-
 Usage:
     uv run python scripts/reallocation_check.py          # -> runs/reallocation.json
     uv run python scripts/reallocation_check.py --policy path_only_gcc

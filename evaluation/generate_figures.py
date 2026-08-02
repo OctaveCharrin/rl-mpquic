@@ -4,11 +4,6 @@ Generate an exhaustive figure set comparing the hierarchical RL controller to
 the scheduling baselines, from an ``evaluation_results.json`` produced by
 ``evaluate.py`` (i.e. ``src/train/evaluate.py:run_evaluation``).
 
-Mirrors the spirit of ``scion-dqn-sim/evaluation/06_generate_figures.py``:
-LNCS-style serif figures saved as PNG. Backend-agnostic — it only reads the
-JSON, so it works for mock or NS-3 runs alike, and degrades gracefully when no
-``learned`` policy is present (baselines-only).
-
 Usage:
     python evaluation/generate_figures.py <run_dir>
     python evaluation/generate_figures.py            # newest runs/eval-* dir

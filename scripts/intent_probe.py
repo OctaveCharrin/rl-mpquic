@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
 """
-W2 — measure intent conditioning on **trained** policies, over on-distribution states.
-
-``tests/test_intent_conditioning.py`` establishes the property at arbitrary
-weights; this script produces the *numbers the thesis cites*, from real
-checkpoints and real decision contexts sampled out of evaluation rollouts.
+Measure intent conditioning on **trained** policies, over on-distribution states.
 
 For each checkpoint it reports, per decision context:
 
 * **behavioral divergence** — mean pairwise total-variation distance between the
-  splits produced under the K named intents, holding the context fixed
-  (``docs/THESIS_BRIEF.md`` §4.2; the continuous analogue of Chapter 4's
-  ``(d-1)/(min(K,N)-1)``). In ``[0, 1]``; 0 means the intent changed nothing.
+  splits produced under the K named intents, holding the context fixed;
+  the continuous analogue of ``(d-1)/(min(K,N)-1)``). In ``[0, 1]``;
+  0 means the intent changed nothing.
 * **max component deviation** — the largest change in any single path's share.
 * **common-mode fraction** of the logit perturbation — how much of the intent's
   effect on the per-path logits is the constant component the softmax discards.
@@ -243,7 +239,6 @@ def main() -> None:
         },
         "per_seed": per_seed,
         "divergence_mean_over_seeds": float(div_means.mean()),
-        # Training-seed spread, per the RESULTS.md reporting contract.
         "divergence_trainSD": float(div_means.std(ddof=1)) if len(div_means) > 1 else 0.0,
     }
 

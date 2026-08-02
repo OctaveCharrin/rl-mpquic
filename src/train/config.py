@@ -81,7 +81,7 @@ class IntentConfig:
     # (Variant B, scoped to observations — a global standards-anchored scale).
     # Variant A leaks the intent into the per-path rows through the sRTT column,
     # which is why the exact-cancellation control arm needs "fixed"; see
-    # HierarchicalRealtimeEnv and docs/RESULTS.md §10.
+    # HierarchicalRealtimeEnv.
     obs_norm: str = "profile"
     anchor_names: List[str] = field(
         default_factory=lambda: ["interactive", "presenter", "passive"]
@@ -232,7 +232,7 @@ def load_config(
     with open(path, "r") as fh:
         data = yaml.safe_load(fh) or {}
 
-    # Optional role/use-case profile (docs/REWARD_TUNING.md §7). A profile names a
+    # Optional role/use-case profile. A profile names a
     # fragment under `configs/profiles/` carrying reward weights + `deadline_ms`;
     # it is deep-merged so the profile *wins* for the keys it sets (the base config
     # supplies topology/video/sac/run). Absent => legacy path.

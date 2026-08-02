@@ -3,7 +3,7 @@
 # but slide/text content is near-zero loss tolerance, so loss stays dominant.
 # Fragment: `profile: presenter` or `--profile presenter`.
 #
-# Provisional values from docs/REWARD_TUNING.md §7 (delay relaxed vs interactive).
+# Provisional values (delay relaxed vs interactive).
 # Recalibrate `b`/`d` with scripts/calibrate_reward.py at these norms/deadline:
 #   --latency-norm 400 --jitter-norm 100
 

@@ -1,48 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the path-count sweep configs (thesis item A).
-
-The sweep asks *what does the permutation-equivariant path head do as the live
-path count N changes*. The obvious construction -- truncate / extend
-``configs/dynamic.yaml``'s six-entry ``topology.paths`` -- **confounds N with
-aggregate capacity**: QoE would rise with N because there is more bandwidth, and
-the curve would measure nothing about the architecture.
-
-So two sweeps are generated, and the write-up reports both:
-
-* ``fixed_total`` (**primary**) -- every N totals the nominal 15.5 Mbit/s, so N
-  varies only the *granularity* of the allocation decision, not the *amount* of
-  resource. This is the sweep that isolates the architectural question.
-* ``fixed_perpath`` (**contrast**) -- every path keeps its nominal rate, so
-  aggregate capacity is 15.5*N/6. Reported alongside because holding the total
-  fixed pushes the per-path rate to 8.45 Mbit/s at N=2 and 1.29 Mbit/s at N=12,
-  well outside the ~2.5 Mbit/s the checkpoints were trained on, and the
-  per-path observation features are normalized by aggregate capacity. The
-  asymmetry between the two sweeps is itself a result.
-
-Construction, identical in both sweeps apart from the rate scaling:
-
-* Six **role templates** are lifted verbatim from ``dynamic.yaml`` -- (delay,
-  cross_frac, nominal rate) for a clean low-RTT path, a clean path, a latency
-  trap, a congested path, and a shared-bottleneck pair. Character and the
-  cross_frac range (0.30-0.55) are therefore preserved exactly at every N.
-* For N < 6 the roles are taken in the order ``clean-low, trap, congested,
-  clean`` -- *not* the config's own order, which would give N=2 two
-  near-identical clean paths and destroy the per-path heterogeneity the scenario
-  exists to create.
-* For N > 6 the six roles cycle; the k-th repeat has its delay scaled by
-  ``1 + 0.2k`` so repeated roles stay distinguishable.
-* ``fixed_total``: rates are the template rates rescaled so the sum is exactly
-  15.5 Mbit/s. ``fixed_perpath``: template rates used as-is.
-* ``dynamics.min_active`` = ``max(1, ceil(N/2))`` -- the nominal 3-of-6 keeps the
-  *fraction* of live paths constant, so expected live capacity scales with the
-  nominal total rather than jumping around.
-* ``dynamics.corr_groups`` = one shared-bottleneck pair per completed cycle of
-  six, i.e. none for N < 6 (those roles do not exist), ``[[4,5]]`` for N in
-  {6,8}, ``[[4,5],[10,11]]`` for N=12. Which N carry a correlation group is
-  reported, since it changes difficulty independently of N.
-
-Everything else (video, episode, reward, sac, run, the four dynamics
-mechanisms and their rates) is copied from ``configs/dynamic.yaml`` unchanged.
+"""Generate the path-count sweep configs.
 
     uv run python scripts/make_pathcount_configs.py
 """

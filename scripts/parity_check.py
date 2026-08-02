@@ -9,9 +9,7 @@ Runs the same neutral policy (even split, fixed bitrate) through both backends:
            (static + full dynamics, tcp + udp).
 
 and asserts the NS-3 environment is survivable and in the same loss regime as
-the mock. This is the regression guard for the CONTRACT in CLAUDE.md ("keep the
-mock and C++ in sync"): it would have caught the churn zombie-link bug (NS-3
-static 0% but full-dynamics 80% frame expiry vs mock 0%).
+the mock.
 
 The two backends draw from different RNG streams, so parity is *behavioral*
 (same loss regime), not frame-identical — hence bands, not equalities.

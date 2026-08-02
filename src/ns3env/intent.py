@@ -1,37 +1,16 @@
 """
-Application **intent** as an explicit, continuous policy input (thesis W1).
+Application **intent** as an explicit, continuous policy input.
 
 The repo's three role profiles (``interactive`` / ``presenter`` / ``passive``)
-are, in the thesis's vocabulary, three points in an *intent space* — the
+are, three points in an *intent space* — the
 objective the application is asking the controller to optimize. Historically each
 point got its own separately-trained policy. This module makes the intent a
 **feature vector** so a single policy can be conditioned on it.
 
-The vector (``INTENT_DIM = 5``, "Variant A" of ``docs/THESIS_BRIEF.md`` §3.1/§3.3)::
+The vector (``INTENT_DIM = 5`):
 
     [ b_latency,  c_jitter,  d_loss/2,  deadline_ms/800,  latency_norm_ms/800 ]
 
-* The first three are the reward weights the objective is literally made of.
-* ``deadline_ms`` is *not* in the reward weights but decides what counts as a
-  delivered frame, so a policy that cannot see it cannot know how much delay it
-  is allowed to spend. It is also the axis along which zero-shot interpolation
-  (W3) is meaningful and continuous.
-* ``latency_norm_ms`` is the **Variant A normalizer disclosure**. ``build_app_obs``
-  and ``build_path_state`` divide measured latency by this per-profile constant,
-  so the same 90 ms presents as 0.45 to an interactive agent and 0.11 to a passive
-  one. Rather than change what any existing feature *means* (Variant B, which
-  would invalidate the specialist baselines), we hand the network the divisor and
-  let it recover the raw quantity as ``normalized x norm``.
-
-Components land in roughly ``[0.1, 1.0]``, comparable to the ``[0, 1]`` path
-features. Nothing here imports torch; it is a pure feature/sampling layer.
-
-**Where the vector is injected** matters and is the point of W2: appending it only
-to the global context is *provably useless for the path agent*, because a shared
-per-path encoder broadcasts it identically to every path and the softmax is
-invariant to a constant shift of all logits. See
-:mod:`src.ns3env.realtime_env` (``intent_conditioning``) and
-``tests/test_intent_conditioning.py``.
 """
 
 from __future__ import annotations
@@ -141,12 +120,10 @@ def stratified_intent_schedule(
     anchor_frac: float = 0.5,
     continuous: bool = True,
 ) -> List[IntentSpec]:
-    """One intent per episode, stratified over the anchors (``docs/THESIS_BRIEF.md`` §3.4).
-
+    """One intent per episode, stratified over the anchors.
+    
     Each anchor is repeated to fill the episode budget and the assignment is then
-    shuffled, so every named intent gets an equal number of episodes — i.i.d.
-    uniform sampling would leave the count to chance, and Chapter 4 uses the
-    stratified protocol, so matching it keeps the two chapters comparable.
+    shuffled, so every named intent gets an equal number of episodes.
 
     With ``continuous`` (the default), a ``1 - anchor_frac`` share of episodes is
     displaced off its anchor toward another one by ``lam ~ U(0, 0.5)``. The draw is
@@ -177,7 +154,7 @@ def stratified_intent_schedule(
 def split_divergence(splits: Sequence[np.ndarray]) -> float:
     """Behavioral divergence of a set of splits produced under different intents.
 
-    The continuous counterpart of Chapter 4's discrete divergence metric
+    The continuous counterpart of the discrete divergence metric
     ``(d-1)/(min(K,N)-1)``: hold the decision context fixed, vary the intent across
     ``K`` profiles, and take the **mean pairwise total-variation distance** between
     the resulting splits,
